@@ -1,10 +1,16 @@
-import { render, screen } from "@/test/render";
+import { fireEvent, render, screen } from "@/test/render";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FormattingProvider } from "@wealthfolio/ui";
 import { RecentActivityCard } from "./recent-activity-card";
 import type { CashActivity } from "../types/cash-activity";
 import type { CategoryMetaMap } from "./category-chips";
+
+const { monthQuery } = vi.hoisted(() => ({ monthQuery: vi.fn() }));
+vi.mock("../hooks/use-cash-activities", () => ({
+  useCashActivities: (filter: unknown, currency: string, enabled: boolean) =>
+    monthQuery(filter, currency, enabled) ?? {},
+}));
 
 function renderRecentActivityCard(
   activities: CashActivity[] = [],
@@ -14,7 +20,12 @@ function renderRecentActivityCard(
   return render(
     <MemoryRouter>
       <FormattingProvider locale="en-US" timezone={timezone}>
-        <RecentActivityCard activities={activities} categoriesMeta={categoriesMeta} />
+        <RecentActivityCard
+          activities={activities}
+          categoriesMeta={categoriesMeta}
+          monthRequest={{ startDate: "2026-08-01", endDate: "2026-08-31" }}
+          baseCurrency="USD"
+        />
       </FormattingProvider>
     </MemoryRouter>,
   );
@@ -249,5 +260,46 @@ describe("RecentActivityCard", () => {
     expect(row).toBeInTheDocument();
     expect(row?.textContent).toContain("€");
     expect(row?.textContent).not.toContain("$");
+  });
+
+  it("shows all month rows when expanded and restores the ten-row preview when collapsed", () => {
+    const activities = Array.from({ length: 12 }, (_, index): CashActivity => {
+      const date = `2026-08-${String(index + 1).padStart(2, "0")}T12:00:00Z`;
+      return {
+        id: `transaction-${index}`,
+        accountId: "cash",
+        activityType: "WITHDRAWAL",
+        activityDate: date,
+        amount: "10",
+        currency: "USD",
+        cashFlowBucket: "spending",
+        netAmount: -10,
+        assignments: [],
+        splits: [],
+        notes: `Transaction ${index + 1}`,
+        status: "POSTED",
+        isUserModified: false,
+        needsReview: false,
+        createdAt: date,
+        updatedAt: date,
+      };
+    });
+    monthQuery.mockImplementation((_filter, _currency, enabled) => ({
+      data: enabled ? activities : undefined,
+    }));
+    renderRecentActivityCard(activities.slice(1));
+
+    const toggle = screen.getByRole("button", { name: "Recent activity" });
+    expect(screen.queryByText("Transaction 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Transaction 2")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText("Transaction 1")).toBeInTheDocument();
+    expect(screen.getByText("Transaction 2")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(screen.queryByText("Transaction 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Transaction 2")).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    monthQuery.mockReset();
   });
 });
