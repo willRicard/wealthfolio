@@ -474,7 +474,8 @@
       "agent_access": "AI 에이전트 접근",
       "passkeys": "패스키",
       "addons": "애드온",
-      "about": "정보"
+      "about": "정보",
+      "two_factor": "2단계 인증"
     },
     "subtitles": {
       "general": "통화, 환율, 업데이트",
@@ -493,7 +494,8 @@
       "agent_access": "MCP 서버 및 에이전트 토큰",
       "passkeys": "지문 및 Face ID 로그인",
       "addons": "Wealthfolio에 기능 추가",
-      "about": "애플리케이션 정보"
+      "about": "애플리케이션 정보",
+      "two_factor": "비밀번호 로그인용 코드"
     }
   },
   "timezone_title": "시간대",
@@ -1994,5 +1996,32 @@
       "internalTransfer": "내부 이체",
       "notExternal": "외부로 표시되지 않음"
     }
+  },
+  "two_factor": {
+    "page_heading": "2단계 인증",
+    "page_text": "비밀번호로 로그인할 때마다 인증 앱의 일회용 코드를 요구합니다.",
+    "card_title": "인증 앱",
+    "card_description": "30초마다 바뀌는 6자리 코드로 비밀번호 로그인을 보호합니다.",
+    "status_on": "사용 중",
+    "status_off": "사용 안 함",
+    "enrolled_on": "{{date}}에 등록됨",
+    "set_up": "설정",
+    "replace": "교체",
+    "not_applicable": "이 서버는 비밀번호 로그인을 사용하지 않으므로 2단계 인증이 적용되지 않습니다.",
+    "not_enrolled_warning": "등록된 인증기가 없어 비밀번호 로그인이 비활성화되어 있습니다. 하나를 설정하면 다시 사용할 수 있습니다.",
+    "add_another_device": "다른 기기에 같은 인증기를 추가하려면 이 코드를 스캔하세요.",
+    "manual_secret": "설정 키",
+    "setup_title": "인증기 설정",
+    "replace_title": "인증기 교체",
+    "setup_description": "인증 앱으로 QR 코드를 스캔한 다음 표시된 코드를 입력하세요.",
+    "replace_warning": "확인하면 현재 인증기가 교체되고 기존 인증기는 즉시 사용할 수 없게 됩니다.",
+    "code_label": "앱에 표시된 코드를 입력하세요",
+    "confirm": "확인",
+    "confirming": "확인 중...",
+    "confirm_success": "인증기가 등록되었습니다",
+    "confirm_failed": "해당 코드를 확인할 수 없습니다",
+    "start_failed": "설정을 시작할 수 없습니다",
+    "desktop_unavailable_title": "데스크톱에서는 필요하지 않습니다",
+    "desktop_unavailable_description": "2단계 인증은 웹 서버 로그인을 보호합니다. 데스크톱 앱은 기기 자체의 보호를 사용합니다."
   }
 }

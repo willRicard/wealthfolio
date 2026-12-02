@@ -14,12 +14,15 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 use wealthfolio_server::{api::app_router, build_state, config::Config};
 
+mod support;
+
 const PASSWORD: &str = "correct horse battery staple";
 const RP_ID: &str = "folio.example.com";
 
-async fn build_router(data_dir: &std::path::Path, webauthn: bool) -> axum::Router {
+async fn build_router(data_dir: &std::path::Path, webauthn: bool) -> (axum::Router, String) {
+    let db_path = data_dir.join("test.db");
     std::env::set_var("WF_DATA_DIR", "");
-    std::env::set_var("WF_DB_PATH", data_dir.join("test.db"));
+    std::env::set_var("WF_DB_PATH", &db_path);
 
     let password_hash = Argon2::default()
         .hash_password(PASSWORD.as_bytes())
@@ -29,7 +32,8 @@ async fn build_router(data_dir: &std::path::Path, webauthn: bool) -> axum::Route
 
     let mut secret_bytes = [0u8; 32];
     UnwrapErr(SysRng).fill_bytes(&mut secret_bytes);
-    std::env::set_var("WF_SECRET_KEY", BASE64.encode(secret_bytes));
+    let secret_b64 = BASE64.encode(secret_bytes);
+    std::env::set_var("WF_SECRET_KEY", &secret_b64);
     std::env::set_var("WF_CORS_ALLOW_ORIGINS", "https://folio.example.com");
 
     if webauthn {
@@ -38,9 +42,11 @@ async fn build_router(data_dir: &std::path::Path, webauthn: bool) -> axum::Route
         std::env::remove_var("WF_WEBAUTHN_RP_ID");
     }
 
+    let totp_secret = support::enroll_totp(&db_path, &secret_b64);
+
     let config = Config::from_env().unwrap();
     let state = build_state(&config).await.unwrap();
-    app_router(state, &config).unwrap()
+    (app_router(state, &config).unwrap(), totp_secret)
 }
 
 fn cleanup_env() {
@@ -89,7 +95,7 @@ async fn json(response: Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
 }
 
-async fn sign_in(app: &axum::Router) -> String {
+async fn sign_in(app: &axum::Router, totp_secret: &str) -> String {
     let response = app
         .clone()
         .oneshot(
@@ -103,7 +109,24 @@ async fn sign_in(app: &axum::Router) -> String {
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    cookie_value(&set_cookies(&response), "wf_session").expect("login must set a session cookie")
+    let pending = cookie_value(&set_cookies(&response), "wf_totp")
+        .expect("the password step must set a pending cookie");
+
+    let response = app
+        .clone()
+        .oneshot(
+            request(Method::POST, "/api/v1/auth/login/totp")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::COOKIE, format!("wf_totp={pending}"))
+                .body(Body::from(
+                    serde_json::json!({ "code": support::current_code(totp_secret) }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    cookie_value(&set_cookies(&response), "wf_session").expect("the code must set a session cookie")
 }
 
 fn bogus_assertion() -> serde_json::Value {
@@ -125,7 +148,7 @@ fn bogus_assertion() -> serde_json::Value {
 async fn passkey_routes_behave_with_and_without_webauthn_configured() {
     // ---------------------------------------------------------------- enabled
     let tmp = tempdir().unwrap();
-    let app = build_router(tmp.path(), true).await;
+    let (app, totp_secret) = build_router(tmp.path(), true).await;
 
     // Configured but empty: the login page must not offer a method that cannot
     // yet succeed.
@@ -252,7 +275,7 @@ async fn passkey_routes_behave_with_and_without_webauthn_configured() {
         );
     }
 
-    let session = sign_in(&app).await;
+    let session = sign_in(&app, &totp_secret).await;
     let authed = |method: Method, uri: &str| {
         request(method, uri).header(header::COOKIE, format!("wf_session={session}"))
     };
@@ -311,7 +334,7 @@ async fn passkey_routes_behave_with_and_without_webauthn_configured() {
 
     // --------------------------------------------------------------- disabled
     let tmp = tempdir().unwrap();
-    let app = build_router(tmp.path(), false).await;
+    let (app, totp_secret) = build_router(tmp.path(), false).await;
 
     let status = json(
         app.clone()
@@ -341,7 +364,7 @@ async fn passkey_routes_behave_with_and_without_webauthn_configured() {
         "an unconfigured server must not hand out challenges"
     );
 
-    let session = sign_in(&app).await;
+    let session = sign_in(&app, &totp_secret).await;
     let listed = app
         .clone()
         .oneshot(

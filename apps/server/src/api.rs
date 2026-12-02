@@ -69,6 +69,7 @@ mod spending;
 #[cfg(feature = "device-sync")]
 mod sync_crypto;
 mod taxonomies;
+mod totp;
 mod transaction_attachments;
 
 #[utoipa::path(get, path = "/api/v1/healthz", responses((status = 200, description = "Health")))]
@@ -254,6 +255,7 @@ fn app_router_with_profiles(
         ))
         .merge(crate::profiles::router(profiles.clone()))
         .merge(passkeys::router(auth_state.clone()))
+        .merge(totp::router(auth_state.clone()))
         .layer(middleware::from_fn_with_state(
             auth_state.auth.clone(),
             auth::require_backup_session,

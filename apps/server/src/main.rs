@@ -8,6 +8,9 @@ use wealthfolio_server::{
 /// Converting the database replaces the file, which requires that nothing is
 /// connected to it — so it is a command, not an API call.
 fn run_maintenance_cli(args: &[String]) -> Option<anyhow::Result<()>> {
+    if args.first().map(String::as_str) == Some("totp") {
+        return Some(wealthfolio_server::totp::cli::run(&args[1..]));
+    }
     if args.first().map(String::as_str) != Some("db") {
         return None;
     }

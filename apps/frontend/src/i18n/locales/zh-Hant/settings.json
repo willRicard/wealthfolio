@@ -474,7 +474,8 @@
       "agent_access": "AI 代理程式存取",
       "passkeys": "通行金鑰",
       "addons": "擴充功能",
-      "about": "關於"
+      "about": "關於",
+      "two_factor": "兩步驟驗證"
     },
     "subtitles": {
       "general": "幣別、匯率與更新",
@@ -493,7 +494,8 @@
       "agent_access": "MCP 伺服器與代理程式權杖",
       "passkeys": "指紋與 Face ID 登入",
       "addons": "擴充 Wealthfolio 功能",
-      "about": "應用程式資訊"
+      "about": "應用程式資訊",
+      "two_factor": "密碼登入所需的驗證碼"
     }
   },
   "timezone_title": "時區",
@@ -2021,5 +2023,32 @@
       "internalTransfer": "內部轉帳",
       "notExternal": "未標記為外部"
     }
+  },
+  "two_factor": {
+    "page_heading": "兩步驟驗證",
+    "page_text": "每次使用密碼登入時都需要輸入驗證器應用程式提供的一次性驗證碼。",
+    "card_title": "驗證器應用程式",
+    "card_description": "使用每 30 秒變更一次的 6 位數驗證碼保護密碼登入。",
+    "status_on": "已啟用",
+    "status_off": "未啟用",
+    "enrolled_on": "註冊於 {{date}}",
+    "set_up": "設定",
+    "replace": "更換",
+    "not_applicable": "此伺服器不使用密碼登入，因此兩步驟驗證不適用。",
+    "not_enrolled_warning": "尚未註冊驗證器，密碼登入已停用。請設定一個以重新啟用。",
+    "add_another_device": "掃描此碼可在另一部裝置上新增同一個驗證器。",
+    "manual_secret": "設定金鑰",
+    "setup_title": "設定驗證器",
+    "replace_title": "更換驗證器",
+    "setup_description": "使用驗證器應用程式掃描 QR 碼，然後輸入顯示的驗證碼。",
+    "replace_warning": "確認後將更換目前的驗證器，舊的會立即失效。",
+    "code_label": "輸入應用程式中的驗證碼",
+    "confirm": "確認",
+    "confirming": "正在確認...",
+    "confirm_success": "驗證器已註冊",
+    "confirm_failed": "無法確認該驗證碼",
+    "start_failed": "無法開始設定",
+    "desktop_unavailable_title": "桌面版無需此功能",
+    "desktop_unavailable_description": "兩步驟驗證用於保護網頁伺服器的登入。桌面應用程式依靠裝置本身的保護。"
   }
 }

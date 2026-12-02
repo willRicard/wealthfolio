@@ -477,7 +477,8 @@
       "agent_access": "Acceso de agentes de IA",
       "passkeys": "Claves de acceso",
       "addons": "Complementos",
-      "about": "Acerca de"
+      "about": "Acerca de",
+      "two_factor": "Doble factor"
     },
     "subtitles": {
       "general": "Divisa, tipos de cambio y actualizaciones",
@@ -496,7 +497,8 @@
       "agent_access": "Servidor MCP y tokens de agente",
       "passkeys": "Inicio de sesión con huella y Face ID",
       "addons": "Amplía Wealthfolio con funciones",
-      "about": "Información de la aplicación"
+      "about": "Información de la aplicación",
+      "two_factor": "Códigos para el inicio de sesión con contraseña"
     }
   },
   "timezone_title": "Zona horaria",
@@ -2073,5 +2075,32 @@
       "internalTransfer": "Transferencia interna",
       "notExternal": "Sin marcar como externa"
     }
+  },
+  "two_factor": {
+    "page_heading": "Autenticación en dos pasos",
+    "page_text": "Exigir un código de un solo uso de una aplicación de autenticación en cada inicio de sesión con contraseña.",
+    "card_title": "Aplicación de autenticación",
+    "card_description": "Protege el inicio de sesión con contraseña mediante un código de 6 dígitos que cambia cada 30 segundos.",
+    "status_on": "Activada",
+    "status_off": "Desactivada",
+    "enrolled_on": "Registrada el {{date}}",
+    "set_up": "Configurar",
+    "replace": "Sustituir",
+    "not_applicable": "Este servidor no usa inicio de sesión con contraseña, así que la autenticación en dos pasos no se aplica.",
+    "not_enrolled_warning": "No hay ningún autenticador registrado, por lo que el inicio de sesión con contraseña está desactivado. Configura uno para volver a activarlo.",
+    "add_another_device": "Escanea esto para añadir el mismo autenticador a otro dispositivo.",
+    "manual_secret": "Clave de configuración",
+    "setup_title": "Configurar autenticador",
+    "replace_title": "Sustituir autenticador",
+    "setup_description": "Escanea el código QR con tu aplicación de autenticación y luego introduce el código que muestre.",
+    "replace_warning": "Al confirmar se sustituye tu autenticador actual. El anterior deja de funcionar de inmediato.",
+    "code_label": "Introduce el código de tu aplicación",
+    "confirm": "Confirmar",
+    "confirming": "Confirmando...",
+    "confirm_success": "Autenticador registrado",
+    "confirm_failed": "No se ha podido confirmar ese código",
+    "start_failed": "No se ha podido iniciar la configuración",
+    "desktop_unavailable_title": "No se necesita en el escritorio",
+    "desktop_unavailable_description": "La autenticación en dos pasos protege el acceso al servidor web. La aplicación de escritorio se apoya en la protección de tu dispositivo."
   }
 }

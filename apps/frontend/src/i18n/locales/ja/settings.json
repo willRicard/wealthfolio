@@ -474,7 +474,8 @@
       "agent_access": "AIエージェントアクセス",
       "passkeys": "パスキー",
       "addons": "アドオン",
-      "about": "このアプリについて"
+      "about": "このアプリについて",
+      "two_factor": "二要素認証"
     },
     "subtitles": {
       "general": "通貨、為替レート、アップデート",
@@ -493,7 +494,8 @@
       "agent_access": "MCPサーバーとエージェントトークン",
       "passkeys": "指紋・Face ID でのサインイン",
       "addons": "Wealthfolioの機能を拡張",
-      "about": "アプリケーション情報"
+      "about": "アプリケーション情報",
+      "two_factor": "パスワードサインイン用のコード"
     }
   },
   "timezone_title": "タイムゾーン",
@@ -1994,5 +1996,32 @@
       "internalTransfer": "内部振替",
       "notExternal": "外部として未指定"
     }
+  },
+  "two_factor": {
+    "page_heading": "二要素認証",
+    "page_text": "パスワードでサインインするたびに、認証アプリのワンタイムコードを要求します。",
+    "card_title": "認証アプリ",
+    "card_description": "30秒ごとに変わる6桁のコードでパスワードサインインを保護します。",
+    "status_on": "有効",
+    "status_off": "無効",
+    "enrolled_on": "{{date}} に登録",
+    "set_up": "設定",
+    "replace": "変更",
+    "not_applicable": "このサーバーはパスワードサインインを使用しないため、二要素認証は適用されません。",
+    "not_enrolled_warning": "認証システムが登録されていないため、パスワードサインインは無効です。設定すると再び利用できます。",
+    "add_another_device": "別の端末に同じ認証アプリを追加するには、これをスキャンしてください。",
+    "manual_secret": "セットアップキー",
+    "setup_title": "認証アプリを設定",
+    "replace_title": "認証アプリを変更",
+    "setup_description": "認証アプリでQRコードを読み取り、表示されたコードを入力してください。",
+    "replace_warning": "確認すると現在の認証アプリが置き換えられ、古いものはすぐに使えなくなります。",
+    "code_label": "アプリのコードを入力",
+    "confirm": "確認",
+    "confirming": "確認中...",
+    "confirm_success": "認証アプリを登録しました",
+    "confirm_failed": "そのコードを確認できませんでした",
+    "start_failed": "設定を開始できませんでした",
+    "desktop_unavailable_title": "デスクトップでは不要です",
+    "desktop_unavailable_description": "二要素認証はウェブサーバーへのサインインを保護します。デスクトップアプリは端末自体の保護を利用します。"
   }
 }

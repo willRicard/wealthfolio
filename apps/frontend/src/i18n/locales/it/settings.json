@@ -477,7 +477,8 @@
       "agent_access": "Accesso agenti IA",
       "passkeys": "Passkey",
       "addons": "Add-on",
-      "about": "Informazioni"
+      "about": "Informazioni",
+      "two_factor": "Due fattori"
     },
     "subtitles": {
       "general": "Valuta, tassi di cambio e aggiornamenti",
@@ -496,7 +497,8 @@
       "agent_access": "Server MCP e token degli agenti",
       "passkeys": "Accesso con impronta e Face ID",
       "addons": "Estendi Wealthfolio con nuove funzionalità",
-      "about": "Informazioni sull'applicazione"
+      "about": "Informazioni sull'applicazione",
+      "two_factor": "Codici per l’accesso con password"
     }
   },
   "timezone_title": "Fuso orario",
@@ -2073,5 +2075,32 @@
       "internalTransfer": "Trasferimento interno",
       "notExternal": "Non contrassegnato come esterno"
     }
+  },
+  "two_factor": {
+    "page_heading": "Autenticazione a due fattori",
+    "page_text": "Richiedi un codice monouso da un’app di autenticazione a ogni accesso con password.",
+    "card_title": "App di autenticazione",
+    "card_description": "Protegge l’accesso con password con un codice a 6 cifre che cambia ogni 30 secondi.",
+    "status_on": "Attiva",
+    "status_off": "Non attiva",
+    "enrolled_on": "Registrata il {{date}}",
+    "set_up": "Configura",
+    "replace": "Sostituisci",
+    "not_applicable": "Questo server non usa l’accesso con password, quindi l’autenticazione a due fattori non si applica.",
+    "not_enrolled_warning": "Nessun autenticatore è registrato, quindi l’accesso con password è disattivato. Configurane uno per riattivarlo.",
+    "add_another_device": "Inquadra questo codice per aggiungere lo stesso autenticatore a un altro dispositivo.",
+    "manual_secret": "Chiave di configurazione",
+    "setup_title": "Configura autenticatore",
+    "replace_title": "Sostituisci autenticatore",
+    "setup_description": "Inquadra il codice QR con la tua app di autenticazione, poi inserisci il codice mostrato.",
+    "replace_warning": "Confermando sostituisci l’autenticatore attuale. Quello precedente smette subito di funzionare.",
+    "code_label": "Inserisci il codice della tua app",
+    "confirm": "Conferma",
+    "confirming": "Conferma in corso...",
+    "confirm_success": "Autenticatore registrato",
+    "confirm_failed": "Impossibile confermare quel codice",
+    "start_failed": "Impossibile avviare la configurazione",
+    "desktop_unavailable_title": "Non serve su desktop",
+    "desktop_unavailable_description": "L’autenticazione a due fattori protegge l’accesso al server web. L’app desktop si affida alla protezione del tuo dispositivo."
   }
 }

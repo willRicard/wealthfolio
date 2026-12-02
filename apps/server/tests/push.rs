@@ -18,16 +18,19 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 use wealthfolio_server::{api::app_router, build_state, config::Config};
 
+mod support;
+
 const VAPID_PRIVATE_KEY: &str = "9D0U90ZLAsMKDM0u5mzTvWQ-TJIFUmogL-cANnqWLC4";
 const VAPID_PUBLIC_KEY: &str =
     "BGe4QPEYRzZL9x2Vlk1evz1zbuPL_IoY6GlrT_PE4u-_QGs52m1i2pCu5U8htJHiolijevP1Z8cnw3fo-HSQ4xw";
 
 const ENDPOINT: &str = "https://push.example.com/registration/abc123";
 
-fn set_env(password: &str) -> tempfile::TempDir {
+fn set_env(password: &str) -> (tempfile::TempDir, String) {
     let tmp = tempdir().unwrap();
+    let db_path = tmp.path().join("test.db");
     std::env::set_var("WF_DATA_DIR", "");
-    std::env::set_var("WF_DB_PATH", tmp.path().join("test.db"));
+    std::env::set_var("WF_DB_PATH", &db_path);
 
     let password_hash = Argon2::default()
         .hash_password(password.as_bytes())
@@ -37,12 +40,14 @@ fn set_env(password: &str) -> tempfile::TempDir {
 
     let mut secret_bytes = [0u8; 32];
     UnwrapErr(SysRng).fill_bytes(&mut secret_bytes);
-    std::env::set_var("WF_SECRET_KEY", BASE64.encode(secret_bytes));
+    let secret_b64 = BASE64.encode(secret_bytes);
+    std::env::set_var("WF_SECRET_KEY", &secret_b64);
     std::env::set_var("WF_CORS_ALLOW_ORIGINS", "http://localhost:3000");
     std::env::set_var("WF_VAPID_PUBLIC_KEY", VAPID_PUBLIC_KEY);
     std::env::set_var("WF_VAPID_PRIVATE_KEY", VAPID_PRIVATE_KEY);
 
-    tmp
+    let totp_secret = support::enroll_totp(&db_path, &secret_b64);
+    (tmp, totp_secret)
 }
 
 fn cleanup_env() {
@@ -67,7 +72,17 @@ fn request(method: Method, uri: &str, body: Option<String>) -> Request<Body> {
     builder.body(Body::empty()).unwrap()
 }
 
-async fn login(app: &axum::Router, password: &str) -> String {
+async fn login(app: &axum::Router, password: &str, totp_secret: &str) -> String {
+    let cookies = |response: &axum::http::Response<Body>| -> Vec<String> {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .collect()
+    };
+
     let mut login_req = request(
         Method::POST,
         "/api/v1/auth/login",
@@ -78,19 +93,25 @@ async fn login(app: &axum::Router, password: &str) -> String {
         .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
     let login_response = app.clone().oneshot(login_req).await.unwrap();
     assert_eq!(login_response.status(), 200);
-    let set_cookie = login_response
-        .headers()
-        .get(header::SET_COOKIE)
-        .expect("login should set a cookie")
-        .to_str()
-        .unwrap()
-        .to_owned();
-    set_cookie
-        .split(';')
-        .next()
-        .unwrap()
-        .trim_start_matches("wf_session=")
-        .to_string()
+    let pending = support::cookie_value(&cookies(&login_response), "wf_totp")
+        .expect("the password step should set a pending cookie");
+
+    let mut totp_req = request(
+        Method::POST,
+        "/api/v1/auth/login/totp",
+        Some(serde_json::json!({ "code": support::current_code(totp_secret) }).to_string()),
+    );
+    totp_req.headers_mut().insert(
+        header::COOKIE,
+        format!("wf_totp={pending}").parse().unwrap(),
+    );
+    totp_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+    let totp_response = app.clone().oneshot(totp_req).await.unwrap();
+    assert_eq!(totp_response.status(), 200);
+    support::cookie_value(&cookies(&totp_response), "wf_session")
+        .expect("the code should set a session cookie")
 }
 
 async fn call(
@@ -125,7 +146,7 @@ async fn call(
 #[tokio::test]
 async fn push_api_full_flow() {
     let password = "super-secret";
-    let _tmp = set_env(password);
+    let (_tmp, totp_secret) = set_env(password);
     let config = Config::from_env().unwrap();
     let state = build_state(&config).await.unwrap();
     let app = app_router(state, &config).unwrap();
@@ -133,7 +154,7 @@ async fn push_api_full_flow() {
     let (status, _) = call(&app, None, Method::GET, "/api/v1/push/config", None).await;
     assert_eq!(status, 401);
 
-    let cookie = login(&app, password).await;
+    let cookie = login(&app, password, &totp_secret).await;
 
     let (status, body) = call(
         &app,

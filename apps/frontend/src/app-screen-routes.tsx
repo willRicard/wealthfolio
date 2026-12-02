@@ -31,6 +31,7 @@ import AboutSettingsPage from "./pages/settings/about/about-page";
 import AddonSettingsPage from "./pages/settings/addons/addon-settings";
 import AgentAccessPage from "./pages/settings/agent-access/agent-access-page";
 import PasskeysPage from "./pages/settings/passkeys/passkeys-page";
+import TwoFactorPage from "./pages/settings/two-factor/two-factor-page";
 import NotificationsPage from "./pages/settings/notifications/notifications-page";
 import AiProvidersPage from "./pages/settings/ai-providers/ai-providers-page";
 import ContributionLimitPage from "./pages/settings/contribution-limits/contribution-limits-page";
@@ -152,6 +153,7 @@ export const AppScreenRoutes = memo(function AppScreenRoutes({ location }: AppSc
         <Route path="ai-providers" element={<AiProvidersPage />} />
         <Route path="agent-access" element={<AgentAccessPage />} />
         <Route path="passkeys" element={<PasskeysPage />} />
+        <Route path="two-factor" element={<TwoFactorPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="addons" element={<AddonSettingsPage />} />
       </Route>

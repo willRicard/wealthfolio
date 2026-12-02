@@ -433,7 +433,8 @@
       "ai_providers": "AI providers",
       "agent_access": "AI agent access",
       "addons": "Add-ons",
-      "about": "About"
+      "about": "About",
+      "two_factor": "Two-factor"
     },
     "subtitles": {
       "general": "Currency, exchange rates, and updates",
@@ -452,7 +453,8 @@
       "agent_access": "MCP server and agent tokens",
       "passkeys": "Fingerprint and Face ID sign-in",
       "addons": "Extend Wealthfolio with features",
-      "about": "Application information"
+      "about": "Application information",
+      "two_factor": "Codes for password sign-in"
     }
   },
   "timezone_title": "Timezone",
@@ -2021,5 +2023,32 @@
       "internalTransfer": "Internal transfer",
       "notExternal": "Not marked external"
     }
+  },
+  "two_factor": {
+    "page_heading": "Two-factor authentication",
+    "page_text": "Require a one-time code from an authenticator app for every password sign-in.",
+    "card_title": "Authenticator app",
+    "card_description": "Protects password sign-in with a 6-digit code that changes every 30 seconds.",
+    "status_on": "On",
+    "status_off": "Off",
+    "enrolled_on": "Enrolled on {{date}}",
+    "set_up": "Set up",
+    "replace": "Replace",
+    "not_applicable": "This server does not use password sign-in, so two-factor authentication does not apply.",
+    "not_enrolled_warning": "No authenticator is enrolled, so password sign-in is disabled. Set one up to enable it again.",
+    "add_another_device": "Scan this to add the same authenticator to another device.",
+    "manual_secret": "Setup key",
+    "setup_title": "Set up authenticator",
+    "replace_title": "Replace authenticator",
+    "setup_description": "Scan the QR code with your authenticator app, then enter the code it shows.",
+    "replace_warning": "Confirming replaces your current authenticator. The old one stops working immediately.",
+    "code_label": "Enter the code from your app",
+    "confirm": "Confirm",
+    "confirming": "Confirming...",
+    "confirm_success": "Authenticator enrolled",
+    "confirm_failed": "Could not confirm that code",
+    "start_failed": "Could not start the setup",
+    "desktop_unavailable_title": "Not needed on desktop",
+    "desktop_unavailable_description": "Two-factor authentication protects sign-in to the web server. The desktop app relies on your device's own protection."
   }
 }

@@ -12,10 +12,13 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 use wealthfolio_server::{api::app_router, build_state, config::Config};
 
-async fn build_test_router(password: &str) -> axum::Router {
+mod support;
+
+async fn build_test_router(password: &str) -> (axum::Router, String, tempfile::TempDir) {
     let tmp = tempdir().unwrap();
+    let db_path = tmp.path().join("test.db");
     std::env::set_var("WF_DATA_DIR", "");
-    std::env::set_var("WF_DB_PATH", tmp.path().join("test.db"));
+    std::env::set_var("WF_DB_PATH", &db_path);
 
     let password_hash = Argon2::default()
         .hash_password(password.as_bytes())
@@ -26,12 +29,14 @@ async fn build_test_router(password: &str) -> axum::Router {
     let mut secret_bytes = [0u8; 32];
     rand::fill(&mut secret_bytes);
     let secret_b64 = BASE64.encode(secret_bytes);
-    std::env::set_var("WF_SECRET_KEY", secret_b64);
+    std::env::set_var("WF_SECRET_KEY", &secret_b64);
     std::env::set_var("WF_CORS_ALLOW_ORIGINS", "http://localhost:3000");
+
+    let secret = support::enroll_totp(&db_path, &secret_b64);
 
     let config = Config::from_env().unwrap();
     let state = build_state(&config).await.unwrap();
-    app_router(state, &config).unwrap()
+    (app_router(state, &config).unwrap(), secret, tmp)
 }
 
 fn cleanup_env() {
@@ -48,7 +53,7 @@ fn cleanup_env() {
 #[tokio::test]
 async fn login_and_access_protected_route() {
     let password = "super-secret";
-    let app = build_test_router(password).await;
+    let (app, secret, _tmp) = build_test_router(password).await;
 
     // Unauthorized request should fail
     let response = app
@@ -80,8 +85,8 @@ async fn login_and_access_protected_route() {
         .unwrap();
     let status_json: serde_json::Value = serde_json::from_slice(&status_body).unwrap();
     assert_eq!(status_json["requiresPassword"], true);
+    assert_eq!(status_json["totpEnrolled"], true);
 
-    // Login with correct password
     let login_body = serde_json::json!({ "password": password });
     let mut login_req = Request::builder()
         .method(Method::POST)
@@ -95,36 +100,77 @@ async fn login_and_access_protected_route() {
         .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
     let login_response = app.clone().oneshot(login_req).await.unwrap();
     assert_eq!(login_response.status(), 200);
-    // Verify Set-Cookie header is present with HttpOnly session cookie
-    let set_cookie = login_response
+
+    let cookies: Vec<String> = login_response
         .headers()
-        .get(header::SET_COOKIE)
-        .expect("login should set a cookie")
-        .to_str()
-        .unwrap()
-        .to_owned();
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .collect();
     assert!(
-        set_cookie.contains("wf_session="),
-        "cookie should contain wf_session"
+        support::cookie_value(&cookies, "wf_session").is_none(),
+        "a password alone must not mint a session"
     );
-    assert!(set_cookie.contains("HttpOnly"), "cookie should be HttpOnly");
+    let pending = support::cookie_value(&cookies, "wf_totp")
+        .expect("the challenge must set a pending cookie");
+    let pending_cookie = cookies
+        .iter()
+        .find(|cookie| cookie.starts_with("wf_totp="))
+        .unwrap();
+    assert!(pending_cookie.contains("HttpOnly"), "{pending_cookie}");
+    assert!(
+        pending_cookie.contains("Path=/api/v1/auth/login/totp"),
+        "the pending cookie must not be sent to other auth routes: {pending_cookie}"
+    );
+
     let login_bytes = to_bytes(login_response.into_body(), usize::MAX)
         .await
         .unwrap();
     let login_json: serde_json::Value = serde_json::from_slice(&login_bytes).unwrap();
-    assert_eq!(login_json["authenticated"], true);
-    assert!(login_json["expiresIn"].as_u64().unwrap() > 0);
+    assert_eq!(login_json["authenticated"], false);
+    assert_eq!(login_json["totpRequired"], true);
+
+    let mut totp_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/auth/login/totp")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, format!("wf_totp={pending}"))
+        .body(Body::from(
+            serde_json::json!({ "code": support::current_code(&secret) }).to_string(),
+        ))
+        .unwrap();
+    totp_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+    let totp_response = app.clone().oneshot(totp_req).await.unwrap();
+    assert_eq!(totp_response.status(), 200);
+
+    let cookies: Vec<String> = totp_response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .collect();
+    let session_cookie = cookies
+        .iter()
+        .find(|cookie| cookie.starts_with("wf_session="))
+        .expect("the code should set a session cookie");
+    assert!(session_cookie.contains("HttpOnly"), "{session_cookie}");
+
+    let totp_bytes = to_bytes(totp_response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let totp_json: serde_json::Value = serde_json::from_slice(&totp_bytes).unwrap();
+    assert_eq!(totp_json["authenticated"], true);
+    assert!(totp_json["expiresIn"].as_u64().unwrap() > 0);
     assert!(
-        login_json.get("accessToken").is_none(),
+        totp_json.get("accessToken").is_none(),
         "login should not expose accessToken"
     );
 
-    // Extract session cookie from Set-Cookie header
-    let cookie_token = set_cookie
-        .split(';')
-        .next()
-        .unwrap()
-        .trim_start_matches("wf_session=");
+    let cookie_token = support::cookie_value(&cookies, "wf_session").unwrap();
 
     // Access with cookie succeeds
     let authed_response = app

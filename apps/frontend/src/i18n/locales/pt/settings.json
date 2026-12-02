@@ -477,7 +477,8 @@
       "agent_access": "Acesso de agentes de IA",
       "passkeys": "Chaves de acesso",
       "addons": "Extensões",
-      "about": "Sobre"
+      "about": "Sobre",
+      "two_factor": "Dois fatores"
     },
     "subtitles": {
       "general": "Moeda, taxas de câmbio e atualizações",
@@ -496,7 +497,8 @@
       "agent_access": "Servidor MCP e tokens de agente",
       "passkeys": "Início de sessão com impressão digital e Face ID",
       "addons": "Amplie o Wealthfolio com funções",
-      "about": "Informações do aplicativo"
+      "about": "Informações do aplicativo",
+      "two_factor": "Códigos para o início de sessão com palavra-passe"
     }
   },
   "timezone_title": "Fuso horário",
@@ -2073,5 +2075,32 @@
       "internalTransfer": "Transferência interna",
       "notExternal": "Não marcado como externo"
     }
+  },
+  "two_factor": {
+    "page_heading": "Autenticação de dois fatores",
+    "page_text": "Exigir um código de utilização única de uma aplicação de autenticação em cada início de sessão com palavra-passe.",
+    "card_title": "Aplicação de autenticação",
+    "card_description": "Protege o início de sessão com palavra-passe através de um código de 6 dígitos que muda a cada 30 segundos.",
+    "status_on": "Ativada",
+    "status_off": "Desativada",
+    "enrolled_on": "Registada a {{date}}",
+    "set_up": "Configurar",
+    "replace": "Substituir",
+    "not_applicable": "Este servidor não usa início de sessão com palavra-passe, por isso a autenticação de dois fatores não se aplica.",
+    "not_enrolled_warning": "Não há nenhum autenticador registado, pelo que o início de sessão com palavra-passe está desativado. Configure um para o reativar.",
+    "add_another_device": "Leia este código para adicionar o mesmo autenticador a outro dispositivo.",
+    "manual_secret": "Chave de configuração",
+    "setup_title": "Configurar autenticador",
+    "replace_title": "Substituir autenticador",
+    "setup_description": "Leia o código QR com a sua aplicação de autenticação e introduza o código apresentado.",
+    "replace_warning": "Confirmar substitui o autenticador atual. O anterior deixa de funcionar imediatamente.",
+    "code_label": "Introduza o código da sua aplicação",
+    "confirm": "Confirmar",
+    "confirming": "A confirmar...",
+    "confirm_success": "Autenticador registado",
+    "confirm_failed": "Não foi possível confirmar esse código",
+    "start_failed": "Não foi possível iniciar a configuração",
+    "desktop_unavailable_title": "Desnecessário no computador",
+    "desktop_unavailable_description": "A autenticação de dois fatores protege o acesso ao servidor web. A aplicação de computador usa a proteção do seu dispositivo."
   }
 }

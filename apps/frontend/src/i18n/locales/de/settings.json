@@ -438,7 +438,8 @@
       "agent_access": "KI-Agentenzugriff",
       "passkeys": "Passkeys",
       "addons": "Erweiterungen",
-      "about": "Info"
+      "about": "Info",
+      "two_factor": "Zwei-Faktor"
     },
     "subtitles": {
       "general": "Währung, Wechselkurse und Updates",
@@ -457,7 +458,8 @@
       "agent_access": "MCP-Server und Agent-Tokens",
       "passkeys": "Anmeldung per Fingerabdruck und Face ID",
       "addons": "Wealthfolio um Funktionen erweitern",
-      "about": "Anwendungsinformationen"
+      "about": "Anwendungsinformationen",
+      "two_factor": "Codes für die Passwort-Anmeldung"
     }
   },
   "timezone_title": "Zeitzone",
@@ -2021,5 +2023,32 @@
       "internalTransfer": "Interne Übertragung",
       "notExternal": "Nicht als extern markiert"
     }
+  },
+  "two_factor": {
+    "page_heading": "Zwei-Faktor-Authentifizierung",
+    "page_text": "Für jede Anmeldung mit Passwort einen Einmalcode aus einer Authenticator-App verlangen.",
+    "card_title": "Authenticator-App",
+    "card_description": "Schützt die Passwort-Anmeldung mit einem 6-stelligen Code, der alle 30 Sekunden wechselt.",
+    "status_on": "Aktiv",
+    "status_off": "Inaktiv",
+    "enrolled_on": "Registriert am {{date}}",
+    "set_up": "Einrichten",
+    "replace": "Ersetzen",
+    "not_applicable": "Dieser Server nutzt keine Passwort-Anmeldung, daher ist die Zwei-Faktor-Authentifizierung nicht relevant.",
+    "not_enrolled_warning": "Es ist kein Authenticator registriert, daher ist die Passwort-Anmeldung deaktiviert. Richten Sie einen ein, um sie wieder zu aktivieren.",
+    "add_another_device": "Scannen Sie dies, um denselben Authenticator auf einem weiteren Gerät hinzuzufügen.",
+    "manual_secret": "Einrichtungsschlüssel",
+    "setup_title": "Authenticator einrichten",
+    "replace_title": "Authenticator ersetzen",
+    "setup_description": "Scannen Sie den QR-Code mit Ihrer Authenticator-App und geben Sie den angezeigten Code ein.",
+    "replace_warning": "Das Bestätigen ersetzt Ihren aktuellen Authenticator. Der alte funktioniert sofort nicht mehr.",
+    "code_label": "Code aus Ihrer App eingeben",
+    "confirm": "Bestätigen",
+    "confirming": "Wird bestätigt...",
+    "confirm_success": "Authenticator registriert",
+    "confirm_failed": "Dieser Code konnte nicht bestätigt werden",
+    "start_failed": "Die Einrichtung konnte nicht gestartet werden",
+    "desktop_unavailable_title": "Auf dem Desktop nicht nötig",
+    "desktop_unavailable_description": "Die Zwei-Faktor-Authentifizierung schützt die Anmeldung am Webserver. Die Desktop-App nutzt den Schutz Ihres Geräts."
   }
 }

@@ -8,6 +8,7 @@ import {
   PasskeyCancelled,
   signInWithPasskey,
 } from "@/features/passkeys/api";
+import { signInWithTotp, TotpRequestError } from "@/features/totp/api";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
@@ -23,17 +24,23 @@ import {
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
+export type LoginStep = "password" | "totp";
+
 interface AuthContextValue {
   requiresAuth: boolean;
   requiresPassword: boolean;
   oidcEnabled: boolean;
   passkeyEnabled: boolean;
+  totpEnrolled: boolean | null;
+  loginStep: LoginStep;
   isAuthenticated: boolean;
   statusLoading: boolean;
   statusError: boolean;
   loginLoading: boolean;
   loginError: string | null;
   login: (password: string) => Promise<void>;
+  submitTotpCode: (code: string) => Promise<void>;
+  cancelTotpChallenge: () => void;
   loginWithPasskey: (options?: { autofill?: boolean }) => Promise<void>;
   logout: () => void;
   clearError: () => void;
@@ -92,6 +99,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [requiresPassword, setRequiresPassword] = useState(false);
   const [oidcEnabled, setOidcEnabled] = useState(false);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
+  const [totpEnrolled, setTotpEnrolled] = useState<boolean | null>(null);
+  const [loginStep, setLoginStep] = useState<LoginStep>("password");
   const [statusLoading, setStatusLoading] = useState(isWeb);
   const [statusError, setStatusError] = useState(false);
   const [cookieSession, setCookieSession] = useState(false);
@@ -133,8 +142,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         setRequiresPassword(data.requiresPassword);
         setOidcEnabled(data.oidcEnabled);
-        setPasskeyEnabled(
-          "passkeyEnabled" in data && data.passkeyEnabled === true,
+        setPasskeyEnabled("passkeyEnabled" in data && data.passkeyEnabled === true);
+        setTotpEnrolled(
+          "totpEnrolled" in data && typeof data.totpEnrolled === "boolean"
+            ? data.totpEnrolled
+            : null,
         );
 
         if (data.requiresPassword || data.oidcEnabled) {
@@ -180,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (reason === "expired") invalidateSession();
       const hadSession = cookieSessionRef.current;
       setCookieSession(false);
+      setLoginStep("password");
       if (reason === "signIn" || (!requiresPassword && !oidcEnabled)) {
         setStatusError(true);
       }
@@ -236,6 +249,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           throw new Error(message);
         }
+        const body: unknown = await response.json().catch(() => null);
+        const challenged =
+          body !== null &&
+          typeof body === "object" &&
+          "totpRequired" in body &&
+          body.totpRequired === true;
+        if (challenged) {
+          setLoginStep("totp");
+          setLoginError(null);
+          return;
+        }
         // Cookie is set by the server via Set-Cookie header
         setCookieSession(true);
         setLoginError(null);
@@ -250,6 +274,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     [t],
   );
+
+  const submitTotpCode = useCallback(
+    async (code: string) => {
+      setLoginLoading(true);
+      setLoginError(null);
+      try {
+        await signInWithTotp(code);
+        setCookieSession(true);
+        setLoginStep("password");
+        setLoginError(null);
+        clearSsoRedirectGuard();
+      } catch (error) {
+        setCookieSession(false);
+        if (error instanceof TotpRequestError) {
+          if (error.status === 400 || error.status === 503) {
+            setLoginStep("password");
+          }
+          setLoginError(error.message);
+        } else {
+          setLoginError(error instanceof Error ? error.message : t("auth:context.loginFailed"));
+        }
+        throw error;
+      } finally {
+        setLoginLoading(false);
+      }
+    },
+    [t],
+  );
+
+  const cancelTotpChallenge = useCallback(() => {
+    setLoginStep("password");
+    setLoginError(null);
+  }, []);
 
   const loginWithPasskey = useCallback(
     async ({ autofill = false } = {}) => {
@@ -296,6 +353,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => {});
     }
     setCookieSession(false);
+    setLoginStep("password");
     setLoginError(null);
   }, [oidcEnabled, invalidateSession]);
 
@@ -309,12 +367,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       requiresPassword,
       oidcEnabled,
       passkeyEnabled,
+      totpEnrolled,
+      loginStep,
       isAuthenticated: !statusLoading && !statusError && (!requiresAuth || cookieSession),
       statusLoading,
       statusError,
       loginLoading,
       loginError,
       login,
+      submitTotpCode,
+      cancelTotpChallenge,
       loginWithPasskey,
       logout,
       clearError,
@@ -324,12 +386,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       requiresPassword,
       oidcEnabled,
       passkeyEnabled,
+      totpEnrolled,
+      loginStep,
       cookieSession,
       statusLoading,
       statusError,
       loginLoading,
       loginError,
       login,
+      submitTotpCode,
+      cancelTotpChallenge,
       loginWithPasskey,
       logout,
       clearError,

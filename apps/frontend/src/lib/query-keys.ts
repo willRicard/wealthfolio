@@ -181,6 +181,7 @@ export const QueryKeys = {
 
   // Passkeys (WebAuthn sign-in credentials)
   PASSKEYS: "passkeys",
+  TOTP: "totp",
 
   // Web Push notifications (web build only)
   PUSH_CONFIG: "pushConfig",

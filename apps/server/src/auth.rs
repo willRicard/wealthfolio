@@ -23,6 +23,7 @@ use sha2::Digest;
 
 use crate::main_lib::AppState;
 use crate::passkeys::{self, PasskeyError, PasskeyManager};
+use crate::totp::{self, TotpError, TotpManager};
 
 /// Authentication survives database service replacement and holds no database handles.
 #[derive(Clone)]
@@ -30,6 +31,7 @@ pub struct AuthState {
     pub auth: Option<Arc<AuthManager>>,
     pub oidc: Option<Arc<crate::oidc::OidcManager>>,
     pub passkeys: Option<Arc<PasskeyManager>>,
+    pub totp: Option<Arc<TotpManager>>,
 }
 
 impl AuthState {
@@ -58,12 +60,27 @@ impl AuthState {
                 .map(Arc::new)
             })
             .transpose()?;
+        let totp = build_totp(config, auth.as_deref())?;
         Ok(Self {
             auth,
             oidc,
             passkeys,
+            totp,
         })
     }
+}
+
+pub(crate) fn build_totp(
+    config: &crate::config::Config,
+    auth: Option<&AuthManager>,
+) -> anyhow::Result<Option<Arc<TotpManager>>> {
+    if !auth.is_some_and(AuthManager::has_password) {
+        return Ok(None);
+    }
+    Ok(Some(Arc::new(TotpManager::new(
+        crate::totp::totp_file_path(&config.db_path),
+        config.secrets_encryption_key,
+    )?)))
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>(state: AuthState) -> axum::Router<S> {
@@ -84,6 +101,12 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(state: AuthState) -> axum
         .finish()
         .expect("valid governor config");
     let oidc_governor = GovernorConfigBuilder::default()
+        .per_second(12)
+        .burst_size(5)
+        .finish()
+        .expect("valid governor config");
+
+    let totp_login_governor = GovernorConfigBuilder::default()
         .per_second(12)
         .burst_size(5)
         .finish()
@@ -115,6 +138,10 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(state: AuthState) -> axum
         .route(
             "/auth/login",
             axum::routing::post(login).layer(GovernorLayer::new(login_governor)),
+        )
+        .route(
+            "/auth/login/totp",
+            axum::routing::post(login_totp).layer(GovernorLayer::new(totp_login_governor)),
         )
         .route("/auth/logout", axum::routing::post(logout))
         .route("/auth/me", get(auth_me))
@@ -179,6 +206,21 @@ pub enum AuthError {
     BadRequest(String),
     Rejected(String),
     Internal(String),
+    TotpNotEnrolled,
+    TooManyAttempts,
+}
+
+impl From<TotpError> for AuthError {
+    fn from(error: TotpError) -> Self {
+        match error {
+            TotpError::NotConfigured => Self::NotConfigured,
+            TotpError::NotEnrolled => Self::TotpNotEnrolled,
+            TotpError::InvalidCode => Self::Rejected(TotpError::InvalidCode.to_string()),
+            TotpError::Locked => Self::TooManyAttempts,
+            TotpError::Invalid(message) => Self::BadRequest(message),
+            TotpError::Internal(message) => Self::Internal(message),
+        }
+    }
 }
 
 impl From<PasskeyError> for AuthError {
@@ -218,6 +260,19 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Deserialize)]
+pub struct TotpLoginRequest {
+    pub code: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpChallengeResponse {
+    pub authenticated: bool,
+    pub totp_required: bool,
+    pub expires_in: u64,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginResponse {
@@ -231,6 +286,7 @@ pub struct AuthStatusResponse {
     pub requires_password: bool,
     pub oidc_enabled: bool,
     pub passkey_enabled: bool,
+    pub totp_enrolled: bool,
 }
 
 impl AuthManager {
@@ -367,6 +423,13 @@ impl IntoResponse for AuthError {
             AuthError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             AuthError::Rejected(message) => (StatusCode::UNAUTHORIZED, message),
             AuthError::Internal(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+            AuthError::TotpNotEnrolled => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                TotpError::NotEnrolled.to_string(),
+            ),
+            AuthError::TooManyAttempts => {
+                (StatusCode::TOO_MANY_REQUESTS, TotpError::Locked.to_string())
+            }
         };
         let body = Json(AuthErrorBody {
             code: status.as_u16(),
@@ -461,20 +524,71 @@ pub async fn login(
     Json(payload): Json<LoginRequest>,
 ) -> Result<Response, AuthError> {
     let auth = state.auth.as_ref().ok_or(AuthError::NotConfigured)?.clone();
-    auth.verify_password(&payload.password)?;
-    let (cookie_value, ttl_secs) = auth.issue_session_cookie(&headers)?;
+    if !auth.has_password() {
+        return Err(AuthError::NotConfigured);
+    }
+    let totp = state
+        .totp
+        .as_ref()
+        .ok_or_else(|| AuthError::Internal("Two-factor authentication is misconfigured".into()))?;
+    if !totp.is_enrolled() {
+        return Err(AuthError::TotpNotEnrolled);
+    }
 
-    let body = LoginResponse {
+    auth.verify_password(&payload.password)?;
+    let sealed = totp.start_login()?;
+
+    let cookie = totp::build_tx_cookie(
+        totp::LOGIN_TX_COOKIE,
+        totp::LOGIN_TX_PATH,
+        &sealed,
+        totp::LOGIN_TX_TTL_SECS,
+        auth.should_secure_cookie(&headers),
+    );
+
+    let mut response = Json(TotpChallengeResponse {
+        authenticated: false,
+        totp_required: true,
+        expires_in: totp::LOGIN_TX_TTL_SECS,
+    })
+    .into_response();
+    response.headers_mut().insert(
+        SET_COOKIE,
+        HeaderValue::from_str(&cookie)
+            .map_err(|e| AuthError::Internal(format!("Failed to set cookie: {e}")))?,
+    );
+    Ok(response)
+}
+
+pub async fn login_totp(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Json(payload): Json<TotpLoginRequest>,
+) -> Result<Response, AuthError> {
+    let auth = state.auth.as_ref().ok_or(AuthError::NotConfigured)?.clone();
+    let totp = state.totp.as_ref().ok_or(AuthError::NotConfigured)?.clone();
+
+    let sealed = passkeys::read_cookie(&headers, totp::LOGIN_TX_COOKIE).ok_or_else(|| {
+        AuthError::BadRequest("This sign-in attempt expired. Please try again.".into())
+    })?;
+    totp.open_login(&sealed)?;
+    totp.verify(&payload.code)?;
+
+    let (cookie_value, ttl_secs) = auth.issue_session_cookie(&headers)?;
+    let mut response = Json(LoginResponse {
         authenticated: true,
         expires_in: ttl_secs,
-    };
-
-    let mut response = Json(body).into_response();
-    response.headers_mut().insert(
+    })
+    .into_response();
+    response.headers_mut().append(
         SET_COOKIE,
         HeaderValue::from_str(&cookie_value)
             .map_err(|e| AuthError::Internal(format!("Failed to set cookie: {e}")))?,
     );
+    let clear = passkeys::clear_tx_cookie(totp::LOGIN_TX_COOKIE, totp::LOGIN_TX_PATH);
+    if let Ok(value) = HeaderValue::from_str(&clear) {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
     Ok(response)
 }
 
@@ -587,6 +701,7 @@ pub async fn auth_status(
             .passkeys
             .as_ref()
             .is_some_and(|passkeys| passkeys.has_credentials()),
+        totp_enrolled: state.totp.as_ref().is_some_and(|totp| totp.is_enrolled()),
     })
 }
 

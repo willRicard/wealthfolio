@@ -64,21 +64,28 @@ const READ_ONLY_SCOPES: &[&str] = &[
 
 /// Env vars are process-global; serialize config/state construction
 /// (build_state itself mutates DATABASE_URL / WF_SECRET_FILE).
+mod support;
+
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct TestServer {
     base: String,
     client: reqwest::Client,
+    totp_secret: String,
     /// Keeps the database directory alive for the server's lifetime.
     _tmp: TempDir,
 }
 
-async fn build_test_router(mcp_enabled: bool, audit_enabled: bool) -> (axum::Router, TempDir) {
+async fn build_test_router(
+    mcp_enabled: bool,
+    audit_enabled: bool,
+) -> (axum::Router, TempDir, String) {
     let tmp = tempfile::tempdir().unwrap();
-    let router = {
+    let db_path = tmp.path().join("test.db");
+    let (router, totp_secret) = {
         let _guard = ENV_LOCK.lock().await;
         std::env::set_var("WF_DATA_DIR", "");
-        std::env::set_var("WF_DB_PATH", tmp.path().join("test.db"));
+        std::env::set_var("WF_DB_PATH", &db_path);
         std::env::set_var("WF_SECRET_FILE", tmp.path().join("secrets.json"));
         let password_hash = Argon2::default()
             .hash_password(PASSWORD.as_bytes())
@@ -87,7 +94,9 @@ async fn build_test_router(mcp_enabled: bool, audit_enabled: bool) -> (axum::Rou
         std::env::set_var("WF_AUTH_PASSWORD_HASH", password_hash);
         let mut secret_bytes = [0u8; 32];
         rand::fill(&mut secret_bytes);
-        std::env::set_var("WF_SECRET_KEY", BASE64.encode(secret_bytes));
+        let secret_b64 = BASE64.encode(secret_bytes);
+        std::env::set_var("WF_SECRET_KEY", &secret_b64);
+        let totp_secret = support::enroll_totp(&db_path, &secret_b64);
         std::env::set_var("WF_CORS_ALLOW_ORIGINS", "http://localhost:3000");
         if mcp_enabled {
             std::env::set_var("WF_MCP_ENABLED", "true");
@@ -101,14 +110,14 @@ async fn build_test_router(mcp_enabled: bool, audit_enabled: bool) -> (axum::Rou
         }
 
         let config = Config::from_env().unwrap();
-        app_router_from_config(&config).await.unwrap()
+        (app_router_from_config(&config).await.unwrap(), totp_secret)
     };
 
-    (router, tmp)
+    (router, tmp, totp_secret)
 }
 
 async fn spawn_server(mcp_enabled: bool, audit_enabled: bool) -> TestServer {
-    let (router, tmp) = build_test_router(mcp_enabled, audit_enabled).await;
+    let (router, tmp, totp_secret) = build_test_router(mcp_enabled, audit_enabled).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -122,12 +131,23 @@ async fn spawn_server(mcp_enabled: bool, audit_enabled: bool) -> TestServer {
     TestServer {
         base: format!("http://{addr}"),
         client: reqwest::Client::new(),
+        totp_secret,
         _tmp: tmp,
     }
 }
 
 /// Logs in and returns the `wf_session` cookie value (the JWT).
 async fn login(server: &TestServer) -> String {
+    let cookies = |response: &reqwest::Response| -> Vec<String> {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .collect()
+    };
+
     let response = server
         .client
         .post(format!("{}/api/v1/auth/login", server.base))
@@ -136,18 +156,20 @@ async fn login(server: &TestServer) -> String {
         .await
         .unwrap();
     assert_eq!(response.status(), 200);
-    let set_cookie = response
-        .headers()
-        .get(header::SET_COOKIE)
-        .expect("login should set a cookie")
-        .to_str()
+    let pending = support::cookie_value(&cookies(&response), "wf_totp")
+        .expect("the password step should set a pending cookie");
+
+    let response = server
+        .client
+        .post(format!("{}/api/v1/auth/login/totp", server.base))
+        .header(header::COOKIE, format!("wf_totp={pending}"))
+        .json(&serde_json::json!({ "code": support::current_code(&server.totp_secret) }))
+        .send()
+        .await
         .unwrap();
-    set_cookie
-        .split(';')
-        .next()
-        .unwrap()
-        .trim_start_matches("wf_session=")
-        .to_string()
+    assert_eq!(response.status(), 200);
+    support::cookie_value(&cookies(&response), "wf_session")
+        .expect("the code should set a session cookie")
 }
 
 fn init_body() -> serde_json::Value {
@@ -5058,13 +5080,29 @@ async fn scope_response_json(response: axum::response::Response) -> serde_json::
 
 #[tokio::test]
 async fn permission_edits_management_requires_session_and_preserves_token_metadata() {
-    let (app, _tmp) = build_test_router(true, true).await;
+    let (app, _tmp, totp_secret) = build_test_router(true, true).await;
     let response = scope_api_request(
         &app,
         "POST",
         "/api/v1/auth/login",
         None,
         serde_json::json!({"password": PASSWORD}),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    let pending = response.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let response = scope_api_request(
+        &app,
+        "POST",
+        "/api/v1/auth/login/totp",
+        Some(("cookie", pending.as_str())),
+        serde_json::json!({"code": support::current_code(&totp_secret)}),
     )
     .await;
     assert_eq!(response.status(), 200);

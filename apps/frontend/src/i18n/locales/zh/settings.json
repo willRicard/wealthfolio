@@ -474,7 +474,8 @@
       "agent_access": "AI 代理访问",
       "passkeys": "通行密钥",
       "addons": "插件",
-      "about": "关于"
+      "about": "关于",
+      "two_factor": "两步验证"
     },
     "subtitles": {
       "general": "货币、汇率和更新",
@@ -493,7 +494,8 @@
       "agent_access": "MCP 服务器和代理令牌",
       "passkeys": "指纹与面容 ID 登录",
       "addons": "为 Wealthfolio 扩展功能",
-      "about": "应用信息"
+      "about": "应用信息",
+      "two_factor": "密码登录所需的验证码"
     }
   },
   "timezone_title": "时区",
@@ -1994,5 +1996,32 @@
       "internalTransfer": "内部转账",
       "notExternal": "未标记为外部"
     }
+  },
+  "two_factor": {
+    "page_heading": "两步验证",
+    "page_text": "每次使用密码登录时都需要输入身份验证器应用提供的一次性验证码。",
+    "card_title": "身份验证器应用",
+    "card_description": "使用每 30 秒变化一次的 6 位验证码保护密码登录。",
+    "status_on": "已启用",
+    "status_off": "未启用",
+    "enrolled_on": "注册于 {{date}}",
+    "set_up": "设置",
+    "replace": "更换",
+    "not_applicable": "此服务器不使用密码登录，因此两步验证不适用。",
+    "not_enrolled_warning": "尚未注册身份验证器，密码登录已禁用。请设置一个以重新启用。",
+    "add_another_device": "扫描此码可在另一台设备上添加同一个身份验证器。",
+    "manual_secret": "设置密钥",
+    "setup_title": "设置身份验证器",
+    "replace_title": "更换身份验证器",
+    "setup_description": "使用身份验证器应用扫描二维码，然后输入显示的验证码。",
+    "replace_warning": "确认后将更换当前的身份验证器，旧的会立即失效。",
+    "code_label": "输入应用中的验证码",
+    "confirm": "确认",
+    "confirming": "正在确认...",
+    "confirm_success": "身份验证器已注册",
+    "confirm_failed": "无法确认该验证码",
+    "start_failed": "无法开始设置",
+    "desktop_unavailable_title": "桌面端无需此功能",
+    "desktop_unavailable_description": "两步验证用于保护网页服务器的登录。桌面应用依靠设备自身的保护。"
   }
 }

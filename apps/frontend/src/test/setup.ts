@@ -25,6 +25,12 @@ if (typeof window !== "undefined") {
   });
 }
 
+// jsdom has no `elementFromPoint`. `input-otp` calls it from a timer to track
+// where the caret sits, which would otherwise throw after a test has finished.
+if (typeof document !== "undefined" && typeof document.elementFromPoint !== "function") {
+  document.elementFromPoint = () => null;
+}
+
 // jsdom has no Web Animations API. Base UI's scroll area reads running
 // animations without checking for it, so give elements an empty list, and keep
 // popups closing synchronously as they do without the API, through Base UI's own

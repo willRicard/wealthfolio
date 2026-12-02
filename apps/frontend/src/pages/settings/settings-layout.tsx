@@ -137,6 +137,12 @@ export default function SettingsLayout() {
                   subtitle: t("settings:nav.subtitles.passkeys"),
                   icon: <Icons.ShieldCheck className="size-5" />,
                 },
+                {
+                  title: t("settings:nav.items.two_factor"),
+                  href: "two-factor",
+                  subtitle: t("settings:nav.subtitles.two_factor"),
+                  icon: <Icons.Smartphone className="size-5" />,
+                },
               ]),
         ],
       },

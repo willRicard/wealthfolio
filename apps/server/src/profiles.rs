@@ -79,6 +79,7 @@ pub struct WebProfiles {
     auth: Option<Arc<crate::auth::AuthManager>>,
     pub(crate) oidc: Option<Arc<crate::oidc::OidcManager>>,
     passkeys: Option<Arc<crate::passkeys::PasskeyManager>>,
+    totp: Option<Arc<crate::totp::TotpManager>>,
     runtimes: Mutex<HashMap<Uuid, Arc<AppState>>>,
     // Keep slow startup serialized without blocking cached runtime lookups.
     initialization: Arc<Mutex<()>>,
@@ -149,6 +150,7 @@ impl WebProfiles {
             auth: auth.auth,
             oidc: auth.oidc,
             passkeys: auth.passkeys,
+            totp: auth.totp,
             deletion: Mutex::new(()),
             runtimes: Mutex::new(HashMap::new()),
             initialization: Arc::new(Mutex::new(())),
@@ -265,6 +267,7 @@ impl WebProfiles {
                 .map(Arc::new)
             })
             .transpose()?;
+        let totp = crate::auth::build_totp(config, auth.as_deref())?;
         let _ = default.profile_binding.set((registry.clone(), default_id));
         crate::scheduler::start_background_workers(default.clone());
         let mut runtimes = HashMap::new();
@@ -274,6 +277,7 @@ impl WebProfiles {
             auth,
             oidc,
             passkeys,
+            totp,
             config: config.clone(),
             deletion: Mutex::new(()),
             runtimes: Mutex::new(runtimes),
@@ -311,6 +315,7 @@ impl WebProfiles {
             auth: self.auth.clone(),
             oidc: self.oidc.clone(),
             passkeys: self.passkeys.clone(),
+            totp: self.totp.clone(),
         }
     }
 

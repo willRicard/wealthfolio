@@ -479,7 +479,8 @@
       "agent_access": "Accès agent IA",
       "passkeys": "Clés d'accès",
       "addons": "Extensions",
-      "about": "À propos"
+      "about": "À propos",
+      "two_factor": "Double authentification"
     },
     "subtitles": {
       "general": "Devise, taux de change et mises à jour",
@@ -498,7 +499,8 @@
       "agent_access": "Serveur MCP et jetons d'agent",
       "passkeys": "Connexion par empreinte et Face ID",
       "addons": "Étendez Wealthfolio avec des fonctionnalités",
-      "about": "Informations sur l'application"
+      "about": "Informations sur l'application",
+      "two_factor": "Codes pour la connexion par mot de passe"
     }
   },
   "timezone_title": "Fuseau horaire",
@@ -2073,5 +2075,32 @@
       "internalTransfer": "Virement interne",
       "notExternal": "Non marqué comme externe"
     }
+  },
+  "two_factor": {
+    "page_heading": "Double authentification",
+    "page_text": "Exiger un code à usage unique d’une application d’authentification pour chaque connexion par mot de passe.",
+    "card_title": "Application d’authentification",
+    "card_description": "Protège la connexion par mot de passe avec un code à 6 chiffres renouvelé toutes les 30 secondes.",
+    "status_on": "Activée",
+    "status_off": "Désactivée",
+    "enrolled_on": "Enregistrée le {{date}}",
+    "set_up": "Configurer",
+    "replace": "Remplacer",
+    "not_applicable": "Ce serveur n’utilise pas la connexion par mot de passe : la double authentification ne s’applique pas.",
+    "not_enrolled_warning": "Aucun authentificateur n’est enregistré, la connexion par mot de passe est donc désactivée. Configurez-en un pour la réactiver.",
+    "add_another_device": "Scannez ceci pour ajouter le même authentificateur à un autre appareil.",
+    "manual_secret": "Clé de configuration",
+    "setup_title": "Configurer l’authentificateur",
+    "replace_title": "Remplacer l’authentificateur",
+    "setup_description": "Scannez le QR code avec votre application d’authentification, puis saisissez le code affiché.",
+    "replace_warning": "La confirmation remplace votre authentificateur actuel. L’ancien cesse immédiatement de fonctionner.",
+    "code_label": "Saisissez le code de votre application",
+    "confirm": "Confirmer",
+    "confirming": "Confirmation...",
+    "confirm_success": "Authentificateur enregistré",
+    "confirm_failed": "Impossible de confirmer ce code",
+    "start_failed": "Impossible de démarrer la configuration",
+    "desktop_unavailable_title": "Inutile sur ordinateur",
+    "desktop_unavailable_description": "La double authentification protège la connexion au serveur web. L’application de bureau s’appuie sur la protection de votre appareil."
   }
 }

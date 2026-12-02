@@ -1,5 +1,6 @@
 import { SSO_REDIRECT_GUARD_STORAGE_KEY, useAuth } from "@/context/auth-context";
 import { cancelPasskeyCeremony, supportsPasskeyAutofill } from "@/features/passkeys/api";
+import { Alert, AlertDescription } from "@wealthfolio/ui/components/ui/alert";
 import {
   ApplicationShell,
   Button,
@@ -12,10 +13,12 @@ import {
   Icons,
   Input,
 } from "@wealthfolio/ui";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@wealthfolio/ui/components/ui/input-otp";
 import { FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 const SSO_LOGIN_URL = "/api/v1/auth/oidc/login";
+const TOTP_LENGTH = 6;
 
 /**
  * Arm the one-shot redirect guard before navigating. Returns false when the
@@ -39,6 +42,10 @@ export function LoginPage() {
   const { t } = useTranslation();
   const {
     login,
+    submitTotpCode,
+    cancelTotpChallenge,
+    loginStep,
+    totpEnrolled,
     loginWithPasskey,
     loginLoading,
     loginError,
@@ -49,9 +56,13 @@ export function LoginPage() {
     statusLoading,
   } = useAuth();
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const onTotpStep = loginStep === "totp";
+  const passwordUnavailable = requiresPassword && totpEnrolled === false;
+  const showPasswordForm = requiresPassword && !passwordUnavailable && !onTotpStep;
 
   useEffect(() => {
-    if (!passkeyEnabled) return;
+    if (!passkeyEnabled || onTotpStep) return;
     let cancelled = false;
 
     void (async () => {
@@ -67,7 +78,7 @@ export function LoginPage() {
       cancelled = true;
       cancelPasskeyCeremony();
     };
-  }, [passkeyEnabled, loginWithPasskey]);
+  }, [passkeyEnabled, onTotpStep, loginWithPasskey]);
 
   useEffect(() => {
     if (statusLoading || !oidcEnabled || requiresPassword) return;
@@ -86,8 +97,20 @@ export function LoginPage() {
     try {
       await login(password);
       setPassword("");
+      setCode("");
     } catch (error) {
       console.error("Login failed", error);
+    }
+  };
+
+  const handleTotpSubmit = async (value: string) => {
+    if (value.length !== TOTP_LENGTH || loginLoading) return;
+    try {
+      await submitTotpCode(value);
+      setCode("");
+    } catch (error) {
+      setCode("");
+      console.error("Two-factor verification failed", error);
     }
   };
 
@@ -118,7 +141,84 @@ export function LoginPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-6">
-              {requiresPassword ? (
+              {onTotpStep ? (
+                <form
+                  className="space-y-8"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleTotpSubmit(code);
+                  }}
+                >
+                  <div className="space-y-4">
+                    <p className="text-muted-foreground text-center text-sm">
+                      {t("auth:login.totp.description")}
+                    </p>
+                    <div className="flex justify-center">
+                      <InputOTP
+                        data-testid="login-totp-input"
+                        maxLength={TOTP_LENGTH}
+                        value={code}
+                        autoFocus
+                        disabled={loginLoading}
+                        onChange={(value) => {
+                          if (loginError) clearError();
+                          setCode(value);
+                        }}
+                        onComplete={(value) => void handleTotpSubmit(value)}
+                      >
+                        <InputOTPGroup>
+                          {Array.from({ length: TOTP_LENGTH }, (_, index) => (
+                            <InputOTPSlot key={index} index={index} />
+                          ))}
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
+                    {loginError ? (
+                      <p className="text-destructive text-center text-sm" role="alert">
+                        {loginError}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Button
+                      data-testid="login-totp-submit-button"
+                      type="submit"
+                      className="w-full"
+                      disabled={loginLoading || code.length !== TOTP_LENGTH}
+                    >
+                      {loginLoading ? t("auth:login.totp.verifying") : t("auth:login.totp.verify")}
+                    </Button>
+                    <Button
+                      data-testid="login-totp-back-button"
+                      type="button"
+                      variant="ghost"
+                      className="w-full"
+                      disabled={loginLoading}
+                      onClick={() => {
+                        setCode("");
+                        cancelTotpChallenge();
+                      }}
+                    >
+                      {t("auth:login.totp.back")}
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+
+              {passwordUnavailable ? (
+                <Alert data-testid="login-totp-not-enrolled">
+                  <Icons.AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    {t("auth:login.totp.notEnrolled")}
+                    <code className="bg-muted mt-2 block rounded p-2 text-xs [direction:ltr]">
+                      wealthfolio-server totp enroll
+                    </code>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {showPasswordForm ? (
                 <form className="space-y-8" onSubmit={handleSubmit}>
                   <div className="space-y-2">
                     <Input
@@ -158,7 +258,7 @@ export function LoginPage() {
                 </form>
               ) : null}
 
-              {requiresPassword && (passkeyEnabled || oidcEnabled) ? (
+              {!onTotpStep && requiresPassword && (passkeyEnabled || oidcEnabled) ? (
                 <div className="flex items-center gap-3">
                   <span className="bg-border h-px flex-1" />
                   <span className="text-muted-foreground text-xs">{t("auth:login.or")}</span>
@@ -166,7 +266,7 @@ export function LoginPage() {
                 </div>
               ) : null}
 
-              {passkeyEnabled ? (
+              {passkeyEnabled && !onTotpStep ? (
                 <Button
                   data-testid="login-passkey-button"
                   type="button"
@@ -180,7 +280,7 @@ export function LoginPage() {
                 </Button>
               ) : null}
 
-              {oidcEnabled ? (
+              {oidcEnabled && !onTotpStep ? (
                 <div className="space-y-2">
                   <Button
                     type="button"
