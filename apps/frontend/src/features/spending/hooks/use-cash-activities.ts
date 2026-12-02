@@ -32,10 +32,15 @@ import type {
  * single round-trip — see the service doc-comment for why the return shape
  * matches `search()` items.
  */
-export function useCashActivities(filter?: CashActivityFilter, baseCurrency?: string) {
+export function useCashActivities(
+  filter?: CashActivityFilter,
+  baseCurrency?: string,
+  enabled = true,
+) {
   return useQuery<CashActivity[], Error>({
     queryKey: [QueryKeys.SPENDING_TRANSACTIONS, filter ?? null, baseCurrency ?? null],
     queryFn: () => listCashActivities(filter),
+    enabled,
   });
 }
 

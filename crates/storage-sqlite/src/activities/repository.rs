@@ -6769,6 +6769,7 @@ mod tests {
             amount: Some(Decimal::new(100, 0)),
             status: None,
             notes: None,
+            detailed_notes: None,
             fx_rate: None,
             metadata: None,
             needs_review: None,
@@ -7054,6 +7055,7 @@ mod tests {
                 status: None,
                 needs_review: None,
                 notes: None,
+                detailed_notes: None,
                 fx_rate: None,
                 metadata: None,
             })
@@ -7093,6 +7095,7 @@ mod tests {
             status: None,
             needs_review: None,
             notes: None,
+            detailed_notes: None,
             fx_rate: None,
             metadata: internal.clone(),
         };
@@ -7178,6 +7181,7 @@ mod tests {
             status: None,
             needs_review: None,
             notes: Some("PAYMENT - THANK YOU".to_string()),
+            detailed_notes: None,
             fx_rate: None,
             metadata: Some(r#"{"flow":{"is_external":true}}"#.to_string()),
         })

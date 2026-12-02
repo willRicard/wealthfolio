@@ -121,6 +121,20 @@ test.describe("Dashboard spending deep links", () => {
       const params = new URLSearchParams(href!.split("?")[1]);
       expect(params.get("from")).toBe(toLocalISO(monthStart));
       expect(params.get("to")).toBe(toLocalISO(monthEnd));
+
+      const recentActivity = page
+        .getByRole("heading", { name: "Recent activity" })
+        .locator("../..");
+      const toggle = recentActivity.getByRole("button", { name: "Recent activity" });
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(recentActivity.getByRole("link", { name: /View all/ })).toHaveAttribute(
+        "href",
+        /^\/activities\?tab=spending(&status=uncategorized)?$/,
+      );
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
     });
   }
 });

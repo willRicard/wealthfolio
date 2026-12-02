@@ -544,6 +544,14 @@ export default function SpendingTabContent({ compareEnabled = false }: SpendingT
     reportReq.startDate,
     reportReq.endDate,
   );
+  const recentActivityMonthKey = (dateRange?.to ? formatDateISO(dateRange.to) : todayISO).slice(
+    0,
+    7,
+  );
+  const recentActivityRequest = useMemo(
+    () => rangeToReportRequest(monthRange(recentActivityMonthKey), appTimezone),
+    [recentActivityMonthKey, appTimezone],
+  );
   // Aggregated error state for the headline banner. Activities / budget
   // failures degrade more silently than report (their absence shows up as
   // a flat treemap or hidden chips), but the user deserves a signal.
@@ -1515,6 +1523,8 @@ export default function SpendingTabContent({ compareEnabled = false }: SpendingT
                   accountTypeById={accountTypeById}
                   categoriesMeta={categoriesMeta}
                   uncategorizedCount={uncategorizedCount}
+                  monthRequest={recentActivityRequest}
+                  baseCurrency={baseCurrency}
                 />
               </div>
 

@@ -1,14 +1,16 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import { DashboardCard } from "@/components/dashboard-card";
 import { formatZonedDateKey } from "@/features/spending/lib/timezone";
 import { cn, formatDateISO } from "@/lib/utils";
-import { PrivacyAmount, useDateFormatting, useLocalizationSettings } from "@wealthfolio/ui";
+import { Icons, PrivacyAmount, useDateFormatting, useLocalizationSettings } from "@wealthfolio/ui";
+import { Button } from "@wealthfolio/ui/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemTitle } from "@wealthfolio/ui/components/ui/item";
 
-import type { CashActivity } from "../types/cash-activity";
+import { useCashActivities } from "../hooks/use-cash-activities";
+import type { CashActivity, CashActivityFilter } from "../types/cash-activity";
 import {
   getActivitySpendingAmount,
   getEffectiveCashActivityType,
@@ -22,19 +24,29 @@ export function RecentActivityCard({
   activities,
   accountTypeById,
   categoriesMeta,
+  monthRequest,
+  baseCurrency,
   uncategorizedCount = 0,
 }: {
   activities: CashActivity[];
   accountTypeById?: Map<string, string>;
   categoriesMeta: CategoryMetaMap;
+  monthRequest: CashActivityFilter;
+  baseCurrency: string;
   uncategorizedCount?: number;
 }) {
   const formatting = useDateFormatting();
   const { timezone } = useLocalizationSettings();
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const { data: monthActivities, isError } = useCashActivities(
+    monthRequest,
+    baseCurrency,
+    expanded,
+  );
+  const expandedActivities = expanded ? monthActivities : undefined;
   const recent = useMemo(() => {
-    return activities
-      .slice()
+    const sorted = (expandedActivities ?? activities)
       .filter((activity) => {
         const accountType = accountTypeById?.get(activity.accountId);
         const activityType = getEffectiveCashActivityType(activity);
@@ -43,9 +55,9 @@ export function RecentActivityCard({
           isCashActivityIncome(activityType, accountType, activity.subtype)
         );
       })
-      .sort((a, b) => b.activityDate.localeCompare(a.activityDate))
-      .slice(0, 10);
-  }, [activities, accountTypeById]);
+      .sort((a, b) => b.activityDate.localeCompare(a.activityDate));
+    return expandedActivities ? sorted : sorted.slice(0, 10);
+  }, [activities, accountTypeById, expandedActivities]);
 
   const badgesByActivityId = useMemo(() => {
     const out = new Map<
@@ -135,20 +147,40 @@ export function RecentActivityCard({
       padded={false}
       className="overflow-hidden"
       action={
-        <Link
-          to={
-            uncategorizedCount > 0
-              ? "/activities?tab=spending&status=uncategorized"
-              : "/activities?tab=spending"
-          }
-          className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
-        >
-          {uncategorizedCount > 0
-            ? t("spending:dashboard.viewAllToTag", { count: uncategorizedCount })
-            : t("spending:dashboard.viewAll")}
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            to={
+              uncategorizedCount > 0
+                ? "/activities?tab=spending&status=uncategorized"
+                : "/activities?tab=spending"
+            }
+            className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
+          >
+            {uncategorizedCount > 0
+              ? t("spending:dashboard.viewAllToTag", { count: uncategorizedCount })
+              : t("spending:dashboard.viewAll")}
+          </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("spending:dashboard.recentActivity")}
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <Icons.ChevronDown className={cn(expanded && "rotate-180")} />
+          </Button>
+        </div>
       }
     >
+      {expanded && !expandedActivities && (
+        <div
+          className={isError ? "text-muted-foreground px-4 pt-3 text-center text-xs" : "sr-only"}
+          role="status"
+        >
+          {isError ? t("spending:categorySheet.loadError") : t("common:loading")}
+        </div>
+      )}
       {recent.length === 0 ? (
         <div className="text-muted-foreground px-4 py-6 text-center text-xs md:px-5">
           {t("spending:dashboard.noRecentActivity")}
