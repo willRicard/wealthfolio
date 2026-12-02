@@ -10,6 +10,7 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use wealthfolio_portfolio_engine::is_usable_close;
 
 use crate::portfolio::coordinator::{blocking, ProjectionFreshnessTrait};
 use crate::portfolio::projection::{ActivityIssue, ActivityIssueKind};
@@ -25,9 +26,10 @@ use crate::activities::{
 };
 use crate::assets::{Asset, AssetKind, AssetServiceTrait, QuoteMode};
 use crate::errors::Result;
+use crate::fx::FxServiceTrait;
 use crate::lots::{LotDisposal, LotRecord, LotRepositoryTrait};
 use crate::portfolio::economic_events::{ActivityEconomicsResolver, BasisStatus};
-use crate::portfolio::holdings::{HoldingType, HoldingsServiceTrait};
+use crate::portfolio::holdings::{HoldingType, HoldingsServiceTrait, IncompleteHoldingsAccount};
 use crate::portfolio::net_worth::{NetWorthServiceTrait, StaleAssetInfo};
 use crate::portfolio::snapshot::{
     max_snapshot_read_date, min_supported_snapshot_date, validate_snapshot_read_date,
@@ -41,11 +43,12 @@ use crate::utils::time_utils::{activity_date_in_tz, parse_user_timezone_or_defau
 use super::checks::{
     AccountConfigurationCheck, AssetHoldingInfo, ClassificationCheck, ConsistencyIssueInfo,
     ConsistencyIssueType, DataConsistencyCheck, FxConflictInfo, FxIntegrityCheck, FxPairInfo,
-    InvalidTransferGroupInfo, LegacyMigrationInfo, PriceStalenessCheck, QuoteSyncCheck,
-    QuoteSyncErrorInfo, TransferIntegrityCheck, TransferLegDetail, UnclassifiedAssetInfo,
-    UnconfiguredAccountInfo, ValuationIssueReason,
+    InvalidTransferGroupInfo, LegacyMigrationInfo, OptionExpiryCheck, PriceStalenessCheck,
+    QuoteSyncCheck, QuoteSyncErrorInfo, TransferIntegrityCheck, TransferLegDetail,
+    UnclassifiedAssetInfo, UnconfiguredAccountInfo, ValuationIssueReason,
 };
 use super::errors::HealthError;
+use super::fixes::{find_option_expiries_without_contract, OptionExpiryWithoutContractInfo};
 use super::model::{FixAction, HealthConfig, HealthIssue, HealthStatus, IssueDismissal};
 use super::traits::{HealthContext, HealthDismissalStore, HealthServiceTrait};
 
@@ -74,10 +77,12 @@ pub struct HealthService {
     consistency_check: DataConsistencyCheck,
     account_config_check: AccountConfigurationCheck,
     transfer_integrity_check: TransferIntegrityCheck,
+    option_expiry_check: OptionExpiryCheck,
     /// Projection freshness (the coordinator), when wired by the host.
     projection_freshness: Option<Arc<dyn ProjectionFreshnessTrait>>,
     /// Net worth, whose stale valuations are reported when wired by the host.
     net_worth: Option<Arc<dyn NetWorthServiceTrait>>,
+    fx: Option<Arc<dyn FxServiceTrait>>,
 }
 
 fn is_price_staleness_candidate(
@@ -85,6 +90,26 @@ fn is_price_staleness_candidate(
     asset_kind: Option<&AssetKind>,
 ) -> bool {
     !matches!(holding_type, HoldingType::Cash) && !matches!(asset_kind, Some(AssetKind::Fx))
+}
+
+fn fx_pair_info(
+    fx: &dyn FxServiceTrait,
+    from: &str,
+    to: &str,
+    affected_mv: Option<f64>,
+) -> Option<FxPairInfo> {
+    let latest_quote_time = match fx.get_latest_exchange_rate_info(from, to) {
+        // A conversion without dated dependencies is available, not missing.
+        Ok(info) => Some(info.oldest_quote_time?),
+        Err(_) => None,
+    };
+    Some(FxPairInfo {
+        pair_id: format!("{from}:{to}"),
+        from_currency: from.to_string(),
+        to_currency: to.to_string(),
+        affected_mv,
+        latest_quote_time,
+    })
 }
 
 impl HealthService {
@@ -101,8 +126,10 @@ impl HealthService {
             consistency_check: DataConsistencyCheck::new(),
             account_config_check: AccountConfigurationCheck::new(),
             transfer_integrity_check: TransferIntegrityCheck::new(),
+            option_expiry_check: OptionExpiryCheck::new(),
             projection_freshness: None,
             net_worth: None,
+            fx: None,
         }
     }
 
@@ -118,6 +145,12 @@ impl HealthService {
     /// Reports manually valued assets that Net worth lists as stale.
     pub fn with_net_worth(mut self, net_worth: Arc<dyn NetWorthServiceTrait>) -> Self {
         self.net_worth = Some(net_worth);
+        self
+    }
+
+    /// Checks conversion availability and freshness using the same routes as valuations.
+    pub fn with_fx(mut self, fx: Arc<dyn FxServiceTrait>) -> Self {
+        self.fx = Some(fx);
         self
     }
 
@@ -137,8 +170,10 @@ impl HealthService {
             consistency_check: DataConsistencyCheck::new(),
             account_config_check: AccountConfigurationCheck::new(),
             transfer_integrity_check: TransferIntegrityCheck::new(),
+            option_expiry_check: OptionExpiryCheck::new(),
             projection_freshness: None,
             net_worth: None,
+            fx: None,
         }
     }
 
@@ -180,6 +215,7 @@ impl HealthService {
             client_timezone,
             invalid_transfer_groups,
             &[],
+            &[],
         )
         .await
     }
@@ -204,6 +240,7 @@ impl HealthService {
         client_timezone: Option<&str>,
         invalid_transfer_groups: &[InvalidTransferGroupInfo],
         stale_manual_valuations: &[StaleAssetInfo],
+        option_expiries: &[OptionExpiryWithoutContractInfo],
     ) -> Result<HealthStatus> {
         let config = self.config.read().await.clone();
         let ctx = HealthContext::new(config, base_currency, total_portfolio_value);
@@ -307,11 +344,18 @@ impl HealthService {
         );
         all_issues.extend(transfer_issues);
 
+        // Option expiries recorded against a stock instead of the contract
+        all_issues.extend(self.option_expiry_check.analyze(
+            option_expiries,
+            effective_timezone(configured_timezone, client_timezone),
+        ));
+
         // Filter out dismissed issues (unless data has changed)
-        let filtered_issues = self.filter_dismissed_issues(all_issues).await?;
+        let (filtered_issues, dismissed_issues) = self.filter_dismissed_issues(all_issues).await?;
 
         // Build status
-        let status = HealthStatus::from_issues(filtered_issues);
+        let mut status = HealthStatus::from_issues(filtered_issues);
+        status.dismissed_issues = dismissed_issues;
 
         // Cache the result
         let cached = CachedStatus {
@@ -362,7 +406,12 @@ impl HealthService {
         let scope = holdings_service
             .get_holdings_by_account_scope(&account_ids, base_currency)
             .await?;
-        let mut total_portfolio_value = scope.incomplete_accounts.is_empty().then_some(0.0);
+        // Accounts mid-calculation contribute their last holdings to the total.
+        let mut total_portfolio_value = (!scope
+            .incomplete_accounts
+            .iter()
+            .any(IncompleteHoldingsAccount::withholds_holdings))
+        .then_some(0.0);
         // Track FX pairs needed: (from_currency, to_currency) → affected market value
         let mut fx_pair_mv: HashMap<(String, String), Option<f64>> = HashMap::new();
 
@@ -447,10 +496,16 @@ impl HealthService {
             asset_service.as_ref(),
             &holding_mv_map,
             &latest_quote_times,
+            self.fx.as_deref(),
         );
 
         // Gather FX pairs from holdings where local_currency != base_currency
-        let fx_pairs: Vec<FxPairInfo> = if fx_pair_mv.is_empty() {
+        let fx_pairs: Vec<FxPairInfo> = if let Some(fx) = self.fx.as_deref() {
+            fx_pair_mv
+                .iter()
+                .filter_map(|((from, to), affected_mv)| fx_pair_info(fx, from, to, *affected_mv))
+                .collect()
+        } else if fx_pair_mv.is_empty() {
             Vec::new()
         } else {
             // Build instrument_key → asset_id map for FX assets only
@@ -713,6 +768,22 @@ impl HealthService {
                 &health_activities,
                 effective_timezone,
             ));
+            let option_expiries = match asset_service.get_assets() {
+                Ok(assets) => find_option_expiries_without_contract(
+                    &health_activities,
+                    &snapshot_health_accounts,
+                    &assets,
+                    snapshot_service.as_ref(),
+                    effective_timezone,
+                ),
+                Err(error) => {
+                    warn!(
+                        "Failed to load assets for the option expiry check: {}",
+                        error
+                    );
+                    Vec::new()
+                }
+            };
             if let Some(freshness) = &projection_freshness {
                 match freshness.stale_accounts() {
                     Ok(stale) => consistency_issues.extend(stale.into_iter().map(|stale| {
@@ -752,6 +823,10 @@ impl HealthService {
                         &accounts,
                         &health_activities,
                         effective_timezone,
+                        &option_expiries
+                            .iter()
+                            .map(|expiry| expiry.activity_id.as_str())
+                            .collect(),
                     )),
                     Err(error) => {
                         warn!("Failed to read the engine's activity issues: {}", error)
@@ -784,10 +859,16 @@ impl HealthService {
                 unconfigured_accounts,
                 invalid_transfer_groups,
                 fx_conflicts,
+                option_expiries,
             ))
         };
-        let (consistency_issues, unconfigured_accounts, invalid_transfer_groups, fx_conflicts) =
-            blocking(move || handle.block_on(gather_history)).await?;
+        let (
+            consistency_issues,
+            unconfigured_accounts,
+            invalid_transfer_groups,
+            fx_conflicts,
+            option_expiries,
+        ) = blocking(move || handle.block_on(gather_history)).await?;
 
         // Run checks with gathered data
         self.run_checks_with_stale_valuations(
@@ -806,18 +887,24 @@ impl HealthService {
             client_timezone,
             &invalid_transfer_groups,
             &stale_manual_valuations,
+            &option_expiries,
         )
         .await
     }
 
-    /// Filters out issues that have been dismissed (unless their data has changed).
-    async fn filter_dismissed_issues(&self, issues: Vec<HealthIssue>) -> Result<Vec<HealthIssue>> {
+    /// Splits issues into active and dismissed ones. A dismissed issue whose
+    /// data has changed since is active again.
+    async fn filter_dismissed_issues(
+        &self,
+        issues: Vec<HealthIssue>,
+    ) -> Result<(Vec<HealthIssue>, Vec<HealthIssue>)> {
         let dismissals = self.dismissal_store.get_dismissals().await?;
 
         let dismissed_map: std::collections::HashMap<String, &IssueDismissal> =
             dismissals.iter().map(|d| (d.issue_id.clone(), d)).collect();
 
         let mut filtered = Vec::new();
+        let mut dismissed = Vec::new();
 
         for issue in issues {
             if let Some(dismissal) = dismissed_map.get(&issue.id) {
@@ -829,14 +916,15 @@ impl HealthService {
                         warn!("Failed to remove stale dismissal: {}", e);
                     }
                     filtered.push(issue);
+                } else {
+                    dismissed.push(issue);
                 }
-                // Otherwise, skip the dismissed issue
             } else {
                 filtered.push(issue);
             }
         }
 
-        Ok(filtered)
+        Ok((filtered, dismissed))
     }
 }
 
@@ -1702,6 +1790,7 @@ fn engine_activity_issues(
     accounts: &[Account],
     activities: &[Activity],
     timezone: Option<&str>,
+    reported_elsewhere: &HashSet<&str>,
 ) -> Vec<ConsistencyIssueInfo> {
     let account_names: HashMap<&str, &str> = accounts
         .iter()
@@ -1714,6 +1803,9 @@ fn engine_activity_issues(
     let tz = parse_user_timezone_or_default(timezone.unwrap_or_default());
     issues
         .into_iter()
+        // Activities another check already reports with its own fix (the
+        // option expiry check) are left to it. Those it missed stay here.
+        .filter(|issue| !reported_elsewhere.contains(issue.activity_id.as_str()))
         .filter_map(|issue| {
             let activity = by_id.get(issue.activity_id.as_str())?;
             let issue_type = match issue.kind {
@@ -1793,7 +1885,7 @@ impl SnapshotHistoryView for HoldingsTimeline {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn gather_valuation_quality_issues(
+pub(crate) async fn gather_valuation_quality_issues(
     valuation_service: &dyn ValuationServiceTrait,
     snapshot_service: &dyn SnapshotServiceTrait,
     asset_service: &dyn AssetServiceTrait,
@@ -1828,7 +1920,7 @@ async fn gather_valuation_quality_issues(
     }
     let mut source_asset_ids: Vec<String> = source_asset_ids.into_iter().collect();
     source_asset_ids.sort();
-    let quote_bounds = match quote_service.get_quote_bounds_for_assets(&source_asset_ids) {
+    let quote_bounds = match usable_quote_bounds(quote_service, &source_asset_ids) {
         Ok(bounds) => Some(bounds),
         Err(error) => {
             warn!(
@@ -1868,6 +1960,43 @@ async fn gather_valuation_quality_issues(
     issues
 }
 
+/// Each asset's quote dates, starting at the first close the engine uses: it
+/// drops a zero, so an asset without a usable close has none. One sparse read
+/// finds the assets whose first close is unusable, and only their histories
+/// are read. The stored dates stay as they are for loans, whose value can be
+/// zero.
+fn usable_quote_bounds(
+    quote_service: &dyn QuoteServiceTrait,
+    asset_ids: &[String],
+) -> Result<HashMap<String, (NaiveDate, NaiveDate)>> {
+    let mut bounds = quote_service.get_quote_bounds_for_assets(asset_ids)?;
+    let first_days: Vec<(String, NaiveDate)> = bounds
+        .iter()
+        .map(|(asset_id, (first_day, _))| (asset_id.clone(), *first_day))
+        .collect();
+    let first_quotes = quote_service
+        .get_sparse_asset_market_facts(&first_days)?
+        .quotes_by_request;
+    for ((asset_id, _), quote) in first_quotes {
+        if is_usable_close(quote.close) {
+            continue;
+        }
+        let first_usable = quote_service
+            .get_historical_quotes(&asset_id)?
+            .iter()
+            .filter(|quote| is_usable_close(quote.close))
+            .map(|quote| quote.timestamp.date_naive())
+            .min();
+        match (first_usable, bounds.get_mut(&asset_id)) {
+            (Some(day), Some((first_day, _))) => *first_day = day,
+            _ => {
+                bounds.remove(&asset_id);
+            }
+        }
+    }
+    Ok(bounds)
+}
+
 /// A held asset that could not be priced across one or more valuation dates.
 #[derive(Debug)]
 struct ValueAssetIssue {
@@ -1880,7 +2009,7 @@ struct ValueAssetIssue {
 }
 
 /// Attributes incomplete generated values to saved holdings whose quote history
-/// starts after the holding became active (or has no quotes at all).
+/// starts after the holding became active (or has no usable quotes at all).
 async fn valuation_value_issues_from_snapshots<S: SnapshotHistoryView>(
     snapshots_by_account: &HashMap<String, S>,
     account_name_map: &HashMap<String, String>,
@@ -2575,6 +2704,53 @@ mod tests {
     use serde_json::json;
     use std::collections::{HashMap, HashSet};
 
+    #[test]
+    fn fx_health_uses_the_selected_route_and_keeps_missing_and_stale_distinct() {
+        use crate::fx::{ExchangeRate, FxService};
+        use crate::test_support::in_memory::InMemoryFxRepository;
+        let now = Utc.with_ymd_and_hms(2026, 11, 17, 18, 0, 0).unwrap();
+        let _clock = crate::utils::clock::freeze(now);
+        let quote = |from: &str, to: &str, hours| ExchangeRate {
+            id: format!("FX:{from}/{to}"),
+            from_currency: from.into(),
+            to_currency: to.into(),
+            rate: Decimal::ONE,
+            source: "YAHOO".into(),
+            timestamp: now - Duration::hours(hours),
+        };
+        let ctx = HealthContext::with_timestamp(HealthConfig::default(), "AED", 100.0, now);
+        for (rates, expected) in [
+            (vec![quote("COP", "USD", 1), quote("USD", "AED", 2)], None),
+            (
+                vec![
+                    quote("EUR", "COP", 1),
+                    quote("EUR", "GBP", 240),
+                    quote("GBP", "AED", 1),
+                ],
+                Some("fx_stale_error"),
+            ),
+            (
+                vec![
+                    quote("COP", "AED", 240),
+                    quote("COP", "USD", 1),
+                    quote("USD", "AED", 1),
+                ],
+                Some("fx_stale_error"),
+            ),
+            (vec![quote("USD", "AED", 1)], Some("fx_missing")),
+        ] {
+            let fx = FxService::new(Arc::new(InMemoryFxRepository::new(rates)));
+            fx.initialize().unwrap();
+            let pair = fx_pair_info(&fx, "COP", "AED", Some(100.0)).unwrap();
+            let issues = FxIntegrityCheck::new().analyze(&[pair], &ctx);
+            assert_eq!(
+                issues.first().and_then(|issue| issue.code.as_deref()),
+                expected
+            );
+            assert!(fx_pair_info(&fx, "GBp", "GBP", Some(100.0)).is_none());
+        }
+    }
+
     /// Mock dismissal store for testing.
     struct MockDismissalStore {
         dismissals: RwLock<Vec<IssueDismissal>>,
@@ -2991,6 +3167,7 @@ mod tests {
             std::slice::from_ref(&account),
             &[sell],
             None,
+            &HashSet::new(),
         );
         assert_eq!(infos.len(), 1, "the deleted activity's issue is dropped");
         assert_eq!(
@@ -3003,6 +3180,60 @@ mod tests {
         assert_eq!(
             infos[0].engine_issue.as_ref().map(|i| i.message.as_str()),
             Some("reported")
+        );
+    }
+
+    #[test]
+    fn engine_activity_issues_leave_stock_expiries_to_the_option_expiry_check() {
+        let account = health_account(
+            "acc-1",
+            account_types::SECURITIES,
+            TrackingMode::Transactions,
+        );
+        let expiry = transfer_activity(
+            "exp-1",
+            "acc-1",
+            "ADJUSTMENT",
+            None,
+            false,
+            ActivityStatus::Posted,
+        );
+        let rejected = || {
+            vec![ActivityIssue {
+                activity_id: "exp-1".to_string(),
+                kind: ActivityIssueKind::Rejected,
+                message: "names a stock".to_string(),
+                reason: Some(
+                    wealthfolio_portfolio_engine::ActivityReason::OptionExpiryNotOption {
+                        asset: "rgld".to_string(),
+                    },
+                ),
+            }]
+        };
+
+        // The option expiry check lists the row, with its fix.
+        let infos = engine_activity_issues(
+            rejected(),
+            std::slice::from_ref(&account),
+            std::slice::from_ref(&expiry),
+            None,
+            &HashSet::from(["exp-1"]),
+        );
+        assert!(infos.is_empty());
+
+        // The check listed nothing (e.g. its assets failed to load): the
+        // rejection still shows, so the row never drops out of Health.
+        let infos = engine_activity_issues(
+            rejected(),
+            std::slice::from_ref(&account),
+            &[expiry],
+            None,
+            &HashSet::new(),
+        );
+        assert_eq!(infos.len(), 1);
+        assert_eq!(
+            infos[0].issue_type,
+            crate::health::checks::ConsistencyIssueType::RejectedActivity
         );
     }
 
@@ -4380,7 +4611,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(status.total_count(), 1);
+        assert!(status.dismissed_issues.is_empty());
         let issue = &status.issues[0];
+        let dismissed_id = issue.id.clone();
 
         // Dismiss the issue
         service
@@ -4410,6 +4643,35 @@ mod tests {
             .unwrap();
 
         assert_eq!(status.total_count(), 0);
+        assert!(status.issue_counts.is_empty());
+        assert_eq!(status.overall_severity, crate::health::Severity::Info);
+        // The dismissed issue is still reported, apart, so it can be restored.
+        assert_eq!(status.dismissed_issues.len(), 1);
+        assert_eq!(status.dismissed_issues[0].id, dismissed_id);
+
+        service.restore_issue(&dismissed_id).await.unwrap();
+        let status = service
+            .run_checks_with_data(
+                "USD",
+                100_000.0,
+                &holdings,
+                &quote_times,
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                &None,
+                &[],
+                Some("UTC"),
+                None,
+                &[],
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(status.total_count(), 1);
+        assert!(status.dismissed_issues.is_empty());
     }
 
     fn stale(asset_id: &str, days_stale: i64) -> StaleAssetInfo {
@@ -4519,6 +4781,7 @@ mod tests {
                 None,
                 &[],
                 stale_valuations,
+                &[],
             )
             .await
             .unwrap()

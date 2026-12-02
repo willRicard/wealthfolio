@@ -1,13 +1,18 @@
 "use client";
 
+import { isValuationComplete } from "@/lib/valuation";
+
 import { calculatePerformanceSummaries, performanceSummaryScopeKey } from "@/adapters";
 import { useAccounts } from "@/hooks/use-accounts";
 import { useCurrentAccountValuations } from "@/hooks/use-current-account-valuations";
 import { AccountPurpose } from "@/lib/constants";
-import { performanceSummaryReturn, performancePeriodPnl } from "@/lib/performance";
+import { returnViewName, returnViewShortName } from "@/components/return-percent";
+import { useReturnMethod } from "@/hooks/use-return-method";
+import { performancePeriodPnl, presentedReturn } from "@/lib/performance";
 import { QueryKeys } from "@/lib/query-keys";
 import { useSettingsContext } from "@/lib/settings-provider";
 import type {
+  PerformanceReturnViewKey,
   Account,
   CurrentAccountValuation,
   DateRange,
@@ -31,6 +36,8 @@ import { statusSurfaceVariants } from "@wealthfolio/ui/components/ui/status-surf
 import { cn } from "@/lib/utils";
 
 interface AccountSummaryDisplayData {
+  isBaseUnavailable?: boolean;
+  isAccountUnavailable?: boolean;
   accountName: string;
   baseCurrency: string;
   totalValueBaseCurrency: number;
@@ -39,6 +46,8 @@ interface AccountSummaryDisplayData {
   totalGainLossAmountAccountCurrency?: number | null;
   accountCurrency?: string;
   totalGainLossPercent: number | null;
+  /** The view the percent comes from when the chosen method is unavailable. */
+  totalGainLossFallbackView?: PerformanceReturnViewKey | null;
   accountId?: string;
   accountType?: string;
   accountGroup?: string | null;
@@ -207,6 +216,9 @@ const AccountSummaryComponent = React.memo(
       ? (item.accountCurrency ?? item.baseCurrency)
       : item.baseCurrency;
 
+    const isValueUnavailable = useAccountCurrency
+      ? item.isAccountUnavailable
+      : item.isBaseUnavailable;
     const gainAmountToDisplay = useAccountCurrency
       ? item.totalGainLossAmountAccountCurrency
       : item.totalGainLossAmountBaseCurrency;
@@ -274,7 +286,20 @@ const AccountSummaryComponent = React.memo(
               <Separator orientation="vertical" className="h-3 md:h-4" />
             </>
           )}
-          <GainPercent className="text-sm" value={gainPercentToDisplay} />
+          <GainPercent
+            className="text-sm"
+            value={gainPercentToDisplay}
+            title={
+              item.totalGainLossFallbackView
+                ? returnViewName(item.totalGainLossFallbackView, t)
+                : undefined
+            }
+          />
+          {item.totalGainLossFallbackView && (
+            <span className="text-muted-foreground text-xs">
+              {returnViewShortName(item.totalGainLossFallbackView, t)}
+            </span>
+          )}
         </>
       );
       shouldExposeSecondaryMetric = true;
@@ -309,9 +334,13 @@ const AccountSummaryComponent = React.memo(
         <div className="flex shrink-0 items-center gap-2 md:gap-3">
           <div className="flex min-h-[3rem] flex-col items-end justify-center gap-1 md:gap-1.5">
             <p className="text-base leading-tight font-semibold">
-              <PrivacyAmount value={totalValue} currency={currency} />
+              {isValueUnavailable ? (
+                t("performance:not_available")
+              ) : (
+                <PrivacyAmount value={totalValue} currency={currency} />
+              )}
             </p>
-            {secondaryMetricContent && (
+            {!isValueUnavailable && secondaryMetricContent && (
               <div
                 className="flex items-center gap-1.5 md:gap-2"
                 data-testid={
@@ -407,6 +436,7 @@ export const AccountsSummary = React.memo(
   }) => {
     const { t } = useTranslation();
     const { accountsGrouped, setAccountsGrouped, settings } = useSettingsContext();
+    const { returnView } = useReturnMethod();
     const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
     // Hidden accounts are excluded from the rendered rows below, but they still carry value
@@ -505,10 +535,12 @@ export const AccountsSummary = React.memo(
         const totalValueBaseCurrency = valuation.totalValueBase;
 
         const gainLossBaseCurrency = performancePeriodPnl(perf);
-        const gainPercent = performanceSummaryReturn(perf);
+        const gainPercent = presentedReturn(perf, returnView);
 
         return {
           accountName: acc.name,
+          isBaseUnavailable: !isValuationComplete(valuation.valueStatus),
+          isAccountUnavailable: !isValuationComplete(valuation.accountValueStatus),
           totalValueBaseCurrency,
           baseCurrency,
           totalGainLossAmountBaseCurrency: gainLossBaseCurrency,
@@ -522,7 +554,8 @@ export const AccountsSummary = React.memo(
                   valuation.fxRateToBase > 0
                 ? gainLossBaseCurrency / valuation.fxRateToBase
                 : null,
-          totalGainLossPercent: gainPercent,
+          totalGainLossPercent: gainPercent?.value ?? null,
+          totalGainLossFallbackView: gainPercent?.isFallback ? gainPercent.view : null,
           accountId: acc.id,
           accountType: acc.accountType,
           accountGroup: acc.group ?? null,
@@ -531,7 +564,13 @@ export const AccountsSummary = React.memo(
           isActive: acc.isActive,
         };
       });
-    }, [accounts, currentAccountValuations, performanceSummaries, settings?.baseCurrency]);
+    }, [
+      accounts,
+      currentAccountValuations,
+      performanceSummaries,
+      returnView,
+      settings?.baseCurrency,
+    ]);
 
     const toggleGroup = useCallback((groupName: string) => {
       setExpandedGroups((prev) => ({
@@ -637,14 +676,17 @@ export const AccountsSummary = React.memo(
           );
 
           const totalGainLossAmountBase = performancePeriodPnl(groupPerformance);
-          const groupTotalReturnPercentBase = performanceSummaryReturn(groupPerformance);
+          const groupReturn = presentedReturn(groupPerformance, returnView);
 
           actualGroups.push({
             accountName: groupName,
+            isBaseUnavailable: groupAccounts.some((account) => account.isBaseUnavailable),
+            isAccountUnavailable: groupAccounts.some((account) => account.isBaseUnavailable),
             totalValueBaseCurrency,
             baseCurrency,
             totalGainLossAmountBaseCurrency: totalGainLossAmountBase,
-            totalGainLossPercent: groupTotalReturnPercentBase,
+            totalGainLossPercent: groupReturn?.value ?? null,
+            totalGainLossFallbackView: groupReturn?.isFallback ? groupReturn.view : null,
             accountCurrency: baseCurrency,
             totalValueAccountCurrency: totalValueBaseCurrency,
             totalGainLossAmountAccountCurrency: totalGainLossAmountBase,
@@ -748,6 +790,7 @@ export const AccountsSummary = React.memo(
       isLoadingCurrentValuations,
       isLoadingPerformanceQueries,
       performanceSummaries,
+      returnView,
       isErrorAccounts,
       errorAccounts,
       settings?.baseCurrency,

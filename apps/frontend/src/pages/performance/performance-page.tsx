@@ -14,14 +14,11 @@ import {
   MAX_DRAWDOWN_INFO_KEY as maxDrawdownInfo,
   MetricInfoPopoverBody,
   metricWarningItems,
-  MONEY_WEIGHTED_RETURN_INFO_KEY,
-  PRICE_RETURN_INFO_KEY,
   SIMPLE_RETURN_INFO_KEY,
-  TIME_WEIGHTED_RETURN_INFO_KEY,
-  VALUE_RETURN_INFO_KEY,
   VOLATILITY_INFO_KEY as volatilityInfo,
 } from "@/components/metric-display";
 import { PerformanceChart, type PerformanceChartSeries } from "@/components/performance-chart";
+import type { AccountScope } from "@/lib/types";
 
 import { PERFORMANCE_CHART_COLORS } from "@/components/performance-chart-colors";
 import { useAccounts } from "@/hooks/use-accounts";
@@ -29,11 +26,14 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useAccountScopeStore } from "@/lib/account-scope-store";
 import { useIsMobileViewport } from "@/hooks/use-platform";
 import { AccountPurpose, PORTFOLIO_SCOPE_ID } from "@/lib/constants";
+import { performancePeriodPnl, presentedReturn } from "@/lib/performance";
 import {
-  performancePeriodPnl,
-  performanceSummaryReturn,
-  shouldDisplayAnnualizedPerformanceReturn,
-} from "@/lib/performance";
+  ReturnMethodToggle,
+  returnReasonText,
+  returnViewName,
+  returnViewShortName,
+} from "@/components/return-percent";
+import { useReturnMethod } from "@/hooks/use-return-method";
 import { getPerformanceDateRangeForRequest } from "@/lib/performance-date-range";
 import { DateRange, PerformanceResult, TrackedItem } from "@/lib/types";
 import { cn, parseLocalDate } from "@/lib/utils";
@@ -68,7 +68,6 @@ import {
   SheetTitle,
   useDateFormatting,
   useNumberFormatting,
-  type FormattingApi,
 } from "@wealthfolio/ui";
 import {
   Empty,
@@ -84,7 +83,19 @@ import { AccountSelector } from "../../components/account-selector";
 import { AccountSelectorMobile } from "../../components/account-selector-mobile";
 import { BenchmarkSymbolSelectorMobile } from "../../components/benchmark-symbol-selector-mobile";
 import { useCalculatePerformanceHistory } from "./hooks/use-performance-data";
-import { comparablePerformanceChartData, type PerformanceMetric } from "./performance-chart-series";
+import { MonthlyReturnsCard } from "./monthly-returns-card";
+import { chartViewFor, comparablePerformanceChartData } from "./performance-chart-series";
+import {
+  buildSelectedItemData,
+  chartExclusion,
+  comparisonNoticeMessage,
+  performanceDateRanges,
+  performanceItemLabel,
+  riskValue,
+  type ChartExclusion,
+  type ChartExclusionKind,
+  type StripHelpItem,
+} from "./performance-view-model";
 import {
   ALL_PORTFOLIO_ITEM,
   migratePerformanceSelectedItemId,
@@ -92,8 +103,6 @@ import {
   prunePerformanceSelectedItems,
 } from "./performance-selection";
 import { usePerformanceScopeBridge } from "./hooks/use-performance-scope-bridge";
-
-type TFunction = ReturnType<typeof useTranslation>["t"];
 
 // Helper function to sort comparison items (accounts first, then symbols)
 function sortComparisonItems(items: TrackedItem[]): TrackedItem[] {
@@ -105,268 +114,6 @@ function sortComparisonItems(items: TrackedItem[]): TrackedItem[] {
     // If same type, maintain original order
     return 0;
   });
-}
-
-/** Only the reserved all-portfolio item is synthetic; real account/portfolio names stay raw. */
-function performanceItemLabel(item: { id: string; name: string }, t: TFunction): string {
-  return item.id === PORTFOLIO_SCOPE_ID ? t("performance:all_portfolio") : item.name;
-}
-
-function chartMetricForResult(result: PerformanceResult): PerformanceMetric {
-  return result.mode === "valueReturn" ? "valueReturn" : "twr";
-}
-
-function trackingModeBadge(
-  result: PerformanceResult,
-  t: TFunction,
-): {
-  label: string;
-  variant: "outline" | "warning";
-} | null {
-  if (result.isMixedTrackingMode) {
-    return { label: t("performance:tracking_mode.mixed"), variant: "warning" };
-  }
-  if (result.isHoldingsMode || result.mode === "valueReturn") {
-    return {
-      label: t("performance:tracking_mode.holdings"),
-      variant: "outline",
-    };
-  }
-  return null;
-}
-
-type ChartExclusionKind = "missingData" | "differentReturnMethod" | "dateOverlap";
-
-interface ChartExclusion {
-  kind: ChartExclusionKind;
-  message: string;
-}
-
-function chartExclusion(
-  result: PerformanceResult | undefined,
-  metric: PerformanceMetric,
-  t: TFunction,
-): ChartExclusion {
-  if (!result) {
-    return {
-      kind: "missingData",
-      message: t("performance:exclusion.no_data"),
-    };
-  }
-  if (!result.series.length) {
-    return {
-      kind: "missingData",
-      message: t("performance:exclusion.no_series"),
-    };
-  }
-  // A return the engine reports as unavailable (an unpriced or unconvertible
-  // period endpoint) has no line worth drawing: the series would only trace
-  // the excluded days as zeros.
-  if (
-    (metric === "twr" || metric === "irr" || metric === "valueReturn") &&
-    metricValue(result, metric) == null
-  ) {
-    return {
-      kind: "missingData",
-      message: t("performance:exclusion.no_data"),
-    };
-  }
-
-  if (metric === "twr" && result.mode === "valueReturn") {
-    return {
-      kind: "differentReturnMethod",
-      message: t("performance:exclusion.holdings_not_twr"),
-    };
-  }
-  if (metric === "valueReturn" && result.mode === "timeWeighted") {
-    return {
-      kind: "differentReturnMethod",
-      message: t("performance:exclusion.transaction_not_value"),
-    };
-  }
-
-  return {
-    kind: "dateOverlap",
-    message: t("performance:exclusion.no_overlap"),
-  };
-}
-
-function comparisonNoticeMessage(kinds: ChartExclusionKind[], t: TFunction): string {
-  if (kinds.includes("differentReturnMethod")) {
-    return t("performance:comparison_notice.different_methods");
-  }
-  return t("performance:comparison_notice.not_enough_overlap");
-}
-
-function metricPresentation(
-  metric: PerformanceMetric,
-  t: TFunction,
-): {
-  label: string;
-  infoText: string;
-} {
-  switch (metric) {
-    case "twr":
-      return {
-        label: t("performance:metric.time_weighted_return"),
-        infoText: t(TIME_WEIGHTED_RETURN_INFO_KEY),
-      };
-    case "irr":
-      return {
-        label: t("performance:metric.money_weighted_return"),
-        infoText: t(MONEY_WEIGHTED_RETURN_INFO_KEY),
-      };
-    case "valueReturn":
-      return {
-        label: t("performance:metric.value_return"),
-        infoText: t(VALUE_RETURN_INFO_KEY),
-      };
-    case "volatility":
-      return {
-        label: t("performance:metric.volatility"),
-        infoText: t(volatilityInfo),
-      };
-    case "drawdown":
-      return {
-        label: t("performance:metric.max_drawdown"),
-        infoText: t(maxDrawdownInfo),
-      };
-  }
-}
-
-function stripReturnLabel(label: string | undefined, t: TFunction): string {
-  switch (label) {
-    case t("performance:metric.time_weighted_return"):
-      return t("performance:metric.time_weighted_short");
-    case t("performance:metric.money_weighted_return"):
-      return t("performance:metric.money_weighted_short");
-    case t("performance:metric.value_return"):
-      return t("performance:metric.value_return_short");
-    case t("performance:metric.price_return"):
-      return t("performance:metric.price_return_short");
-    default:
-      return label ?? t("performance:metric.return");
-  }
-}
-
-function metricValue(result: PerformanceResult, metric: PerformanceMetric): number | null {
-  switch (metric) {
-    case "twr":
-      return result.returns.twr == null ? null : Number(result.returns.twr);
-    case "irr":
-      return result.returns.irr == null ? null : Number(result.returns.irr);
-    case "valueReturn":
-      if (result.mode === "valueReturn") {
-        return performanceSummaryReturn(result);
-      }
-      return result.returns.valueReturn == null ? null : Number(result.returns.valueReturn);
-    case "volatility":
-      return result.risk.volatility == null ? null : Number(result.risk.volatility);
-    case "drawdown":
-      return result.risk.maxDrawdown == null ? null : Number(result.risk.maxDrawdown);
-  }
-}
-
-function annualizedMetricValue(
-  result: PerformanceResult,
-  metric: PerformanceMetric,
-): number | null {
-  switch (metric) {
-    case "twr":
-      return result.returns.annualizedTwr == null ? null : Number(result.returns.annualizedTwr);
-    case "irr":
-      return result.returns.annualizedIrr == null ? null : Number(result.returns.annualizedIrr);
-    case "valueReturn":
-      if (result.mode === "valueReturn" && performanceSummaryReturn(result) == null) {
-        return null;
-      }
-      return result.returns.annualizedValueReturn == null
-        ? null
-        : Number(result.returns.annualizedValueReturn);
-    case "volatility":
-    case "drawdown":
-      return null;
-  }
-}
-
-function displayMetricValue(result: PerformanceResult, metric: PerformanceMetric): number | null {
-  if (result.mode === "symbolPriceBased" && (metric === "twr" || metric === "valueReturn")) {
-    return metricValue(result, "valueReturn");
-  }
-  return metricValue(result, metric);
-}
-
-function annualizedDisplayMetricValue(
-  result: PerformanceResult,
-  metric: PerformanceMetric,
-): number | null {
-  if (result.mode === "symbolPriceBased" && (metric === "twr" || metric === "valueReturn")) {
-    return annualizedMetricValue(result, "valueReturn");
-  }
-  return annualizedMetricValue(result, metric);
-}
-
-function firstNotApplicableReason(result: PerformanceResult): string | undefined {
-  return result.dataQuality.notApplicableReasons?.[0];
-}
-
-function isMoneyWeightedMessage(message: string): boolean {
-  return /\bIRR\b|\bMWR\b|money-weighted|XIRR/i.test(message);
-}
-
-function firstMoneyWeightedReason(result: PerformanceResult): string | undefined {
-  const messages = [
-    ...(result.dataQuality.notApplicableReasons ?? []),
-    ...(result.dataQuality.warnings ?? []),
-  ];
-  return messages.find(isMoneyWeightedMessage);
-}
-
-const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const DECIMAL_RE = /\d+\.\d+/g;
-
-/** Replace raw account UUIDs embedded in data-quality warnings with human-readable account names. */
-function humanizeAccountIds(text: string, namesById: Map<string, string>): string {
-  return text.replace(UUID_RE, (id) => namesById.get(id.toLowerCase()) ?? id);
-}
-
-/** Trim long raw decimals (e.g. "95.50000000") in warnings to readable amounts. */
-function formatWarningNumbers(
-  text: string,
-  formatting: Pick<FormattingApi, "formatDecimal">,
-): string {
-  return text.replace(DECIMAL_RE, (value) =>
-    formatting.formatDecimal(Number(value), {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }),
-  );
-}
-
-/** Make a data-quality warning user-facing: real account names + tidy numbers. */
-function presentWarning(
-  text: string,
-  namesById: Map<string, string>,
-  formatting: Pick<FormattingApi, "formatDecimal">,
-): string {
-  return formatWarningNumbers(humanizeAccountIds(text, namesById), formatting);
-}
-
-function presentMoneyWeightedWarning(
-  text: string,
-  namesById: Map<string, string>,
-  t: TFunction,
-  formatting: Pick<FormattingApi, "formatDecimal">,
-): string {
-  if (
-    text ===
-    "IRR unavailable for holdings-only scopes because transaction cash flows are not tracked."
-  ) {
-    return t("performance:exclusion.holdings_not_mwr");
-  }
-  return presentWarning(text, namesById, formatting)
-    .replace(/\bXIRR\b/gi, t("performance:metric.annualized_mwr"))
-    .replace(/\bIRR\b/g, "MWR");
 }
 
 function MetricValue({
@@ -488,12 +235,6 @@ function MetricTile({
       <MetricValue value={value} tone={tone} className={classes.value} />
     </div>
   );
-}
-
-interface StripHelpItem {
-  label: string;
-  infoText: string;
-  warningText?: string | string[];
 }
 
 function StripHelpPopover({ items }: { items: StripHelpItem[] }) {
@@ -663,7 +404,8 @@ function AttributionDetailMetric({
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const resolvedLabel = label ?? t("performance:attribution.period_gain_loss");
-  if (!result || result.mode === "symbolPriceBased") return null;
+  if (!result) return null;
+  // A symbol has no attributed gain: its summary amount is unavailable.
   const periodPnl = performancePeriodPnl(result);
   if (periodPnl == null) return null;
   // A missing mixed-scope return series does not make attributed P&L incomplete.
@@ -855,6 +597,7 @@ function AttributionDetailMetric({
 
 function PerformanceContent({
   chartData,
+  emptyChartReason,
   isLoading,
   hasErrors,
   errorMessages,
@@ -863,6 +606,8 @@ function PerformanceContent({
   onScrub,
 }: {
   chartData: PerformanceChartSeries[] | undefined;
+  /** Why the selected item draws no line, when it has a return. */
+  emptyChartReason: string | null;
   isLoading: boolean;
   hasErrors: boolean;
   errorMessages: string[];
@@ -889,7 +634,9 @@ function PerformanceContent({
           <EmptyHeader>
             <EmptyMedia variant="icon">{<Icons.BarChart className="size-10" />}</EmptyMedia>
             <EmptyTitle>{t("performance:empty.title")}</EmptyTitle>
-            <EmptyDescription>{t("performance:empty.description")}</EmptyDescription>
+            <EmptyDescription>
+              {emptyChartReason ?? t("performance:empty.description")}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
@@ -1043,14 +790,18 @@ function ComparedSeriesTable({
   onSelect,
   onToggleHidden,
   scrubValues,
+  benchmarkReplayScopeName,
 }: {
   rows: ComparedSeriesRow[];
   onSelect: (item: TrackedItem) => void;
   onToggleHidden: (id: string) => void;
   /** While a finger is on the chart: each drawn series' value on that date. */
   scrubValues?: Map<string, number> | null;
+  /** Named scope replayed into benchmarks when comparing multiple accounts in MWR mode. */
+  benchmarkReplayScopeName?: string;
 }) {
   const { t } = useTranslation();
+  const { returnView } = useReturnMethod();
   const [isExpanded, setIsExpanded] = useState(false);
   const canFold = rows.length > SERIES_TABLE_FOLDED_ROWS + 1;
   const shownRows = canFold && !isExpanded ? rows.slice(0, SERIES_TABLE_FOLDED_ROWS) : rows;
@@ -1081,12 +832,10 @@ function ComparedSeriesTable({
         <tbody>
           {shownRows.map((row) => {
             const label = performanceItemLabel(row.item, t);
-            const metric = row.result ? chartMetricForResult(row.result) : "twr";
+            const rowReturn = presentedReturn(row.result, returnView);
             const returnValue = scrubValues
               ? (scrubValues.get(row.item.id) ?? null)
-              : row.result
-                ? displayMetricValue(row.result, metric)
-                : null;
+              : (rowReturn?.value ?? null);
             const muted = !row.isPlotted || row.isHidden;
             return (
               <tr
@@ -1117,7 +866,19 @@ function ComparedSeriesTable({
                         row.color && !row.isHidden ? { backgroundColor: row.color } : undefined
                       }
                     />
-                    <span className="truncate">{label}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{label}</span>
+                      {!scrubValues &&
+                        row.item.type === "symbol" &&
+                        benchmarkReplayScopeName &&
+                        rowReturn?.view === "moneyWeighted" && (
+                          <span className="text-muted-foreground text-2xs block truncate font-normal">
+                            {t("performance:metric.benchmark_money_weighted_short_for", {
+                              name: benchmarkReplayScopeName,
+                            })}
+                          </span>
+                        )}
+                    </span>
                     {!row.isPlotted && (
                       <span className="bg-muted text-muted-foreground text-2xs shrink-0 rounded px-1.5 py-0.5 font-medium">
                         {t("performance:not_plotted")}
@@ -1127,17 +888,25 @@ function ComparedSeriesTable({
                 </td>
                 <td className={cn(cellClass, muted && "opacity-60")}>
                   <MetricValue value={returnValue} className="text-sm font-medium" />
+                  {!scrubValues && rowReturn?.isFallback && (
+                    <span
+                      className="text-muted-foreground text-2xs block"
+                      title={returnViewName(rowReturn.view, t)}
+                    >
+                      {returnViewShortName(rowReturn.view, t)}
+                    </span>
+                  )}
                 </td>
                 <td className={cn(cellClass, "hidden sm:table-cell", muted && "opacity-60")}>
                   <MetricValue
-                    value={row.result ? metricValue(row.result, "volatility") : null}
+                    value={row.result ? riskValue(row.result, "volatility") : null}
                     tone="neutral"
                     className="text-sm"
                   />
                 </td>
                 <td className={cn(cellClass, "hidden sm:table-cell", muted && "opacity-60")}>
                   <MetricValue
-                    value={row.result ? metricValue(row.result, "drawdown") : null}
+                    value={row.result ? riskValue(row.result, "drawdown") : null}
                     className="text-sm"
                   />
                 </td>
@@ -1314,6 +1083,28 @@ export default function PerformancePage() {
     return map;
   }, [accounts]);
 
+  // Benchmarks replay the money of the selected account or portfolio (the
+  // first one when a benchmark is selected) for their money-weighted view.
+  const { returnView } = useReturnMethod();
+  // Only the money-weighted view shows the replay, so only it asks for one:
+  // a time-weighted page does not reload every benchmark per selected account.
+  const benchmarkAnchor = useMemo((): {
+    scope: AccountScope;
+    /** Named only when multiple accounts are compared so the replay source is clear. */
+    scopeName?: string;
+  } | null => {
+    if (returnView !== "moneyWeighted") return null;
+    const accountItems = selectedItems.filter((item) => item.type === "account");
+    const anchor = accountItems.find((item) => item.id === selectedItemId) ?? accountItems[0];
+    if (!anchor) return null;
+    return {
+      scope: anchor.accountScope ?? { type: "account", accountId: anchor.id },
+      scopeName: accountItems.length > 1 ? performanceItemLabel(anchor, t) : undefined,
+    };
+  }, [returnView, selectedItemId, selectedItems, t]);
+  const benchmarkScope = benchmarkAnchor?.scope;
+  const benchmarkReplayScopeName = benchmarkAnchor?.scopeName;
+
   // Use the custom hook for parallel data fetching with effective date calculation
   const {
     data: performanceData,
@@ -1322,9 +1113,11 @@ export default function PerformancePage() {
     hasErrors,
     errorMessages,
     displayDateRange,
+    formattedStartDate: requestedStartDate,
   } = useCalculatePerformanceHistory({
     selectedItems: isAccountsLoading || isAccountsError ? [] : selectedItems,
     dateRange: getPerformanceDateRangeForRequest(dateRange),
+    benchmarkScope,
   });
 
   const selectedPerformanceData = useMemo(() => {
@@ -1338,12 +1131,25 @@ export default function PerformancePage() {
     return {
       result: found,
       name,
-      chartMetric: chartMetricForResult(found),
+      isSymbol: selectedItem?.type === "symbol",
     };
   }, [selectedItemId, performanceData, selectedItems, t]);
 
-  const selectedChartMetric = selectedPerformanceData?.chartMetric ?? "twr";
   const activeChartAnchorId = selectedPerformanceData?.result.id ?? selectedItemId;
+  // The chart's anchor once it has loaded. With nothing chosen, the anchor comes
+  // and goes while the chart loads new dates, which would reset the monthly
+  // returns: until then, the first item.
+  const monthlyReturnsItemId =
+    (isLoadingPerformance ? selectedItemId : activeChartAnchorId) ?? selectedItems[0]?.id;
+  const monthlyReturnsItem =
+    isAccountsLoading || isAccountsError
+      ? undefined
+      : selectedItems.find((item) => item.id === monthlyReturnsItemId);
+  // The selected item's own figure decides what the chart draws.
+  const selectedChartMetric = useMemo(
+    () => chartViewFor(performanceData, returnView, activeChartAnchorId ?? null),
+    [activeChartAnchorId, performanceData, returnView],
+  );
 
   // Calculate derived chart data
   const chartData = useMemo(() => {
@@ -1353,6 +1159,16 @@ export default function PerformancePage() {
       activeChartAnchorId ?? null,
     ).map((item) => ({ ...item, name: performanceItemLabel(item, t) }));
   }, [activeChartAnchorId, performanceData, selectedChartMetric, t]);
+
+  // A selected item with a return but no line (e.g. a mixed portfolio whose
+  // accounts start inside the period) says so, instead of asking for accounts.
+  const emptyChartReason = useMemo(() => {
+    const anchor = performanceData?.find((item) => item?.id === activeChartAnchorId);
+    if (!anchor) return null;
+    return presentedReturn(anchor, returnView)
+      ? t("performance:empty.no_curve")
+      : returnReasonText(anchor, returnView, t);
+  }, [activeChartAnchorId, performanceData, returnView, t]);
 
   const chartColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1374,10 +1190,20 @@ export default function PerformancePage() {
     return new Map(
       selectedItems.map((item) => {
         const isAnchor = item.id === activeChartAnchorId;
-        const isPlotted = isLoadingPerformance || hasErrors || isAnchor || chartedIds.has(item.id);
-        const exclusion = isPlotted
+        // A selected item without a line, beside lines that are drawn (a
+        // mixed portfolio over its full history, with a benchmark), is
+        // listed as not plotted; an empty chart says why on its own.
+        const isPlotted =
+          isLoadingPerformance ||
+          hasErrors ||
+          chartedIds.has(item.id) ||
+          (isAnchor && chartData.length === 0);
+        const result = resultById.get(item.id);
+        const exclusion: ChartExclusion | undefined = isPlotted
           ? undefined
-          : chartExclusion(resultById.get(item.id), selectedChartMetric, t);
+          : isAnchor && result && presentedReturn(result, returnView)
+            ? { kind: "noCurve", message: t("performance:empty.no_curve") }
+            : chartExclusion(result, selectedChartMetric, t);
         const plotState: SelectedItemPlotState = {
           isPlotted,
           reason: exclusion?.message,
@@ -1392,6 +1218,7 @@ export default function PerformancePage() {
     hasErrors,
     isLoadingPerformance,
     performanceData,
+    returnView,
     selectedChartMetric,
     selectedItems,
     t,
@@ -1415,119 +1242,27 @@ export default function PerformancePage() {
   // Calculate selected item data
   const selectedItemData = useMemo(() => {
     if (!selectedPerformanceData) return null;
-    const found = selectedPerformanceData.result;
-    const selectedMetric = selectedPerformanceData.chartMetric;
-    const selectedMetricPresentation =
-      found.mode === "symbolPriceBased" &&
-      (selectedMetric === "twr" || selectedMetric === "valueReturn")
-        ? {
-            label: t("performance:metric.price_return"),
-            infoText: t(PRICE_RETURN_INFO_KEY),
-          }
-        : metricPresentation(selectedMetric, t);
-    const selectedMetricValue = displayMetricValue(found, selectedMetric);
-    const rawWarnings = found.dataQuality.warnings ?? [];
-    const rawMoneyWeightedWarnings = rawWarnings.filter(isMoneyWeightedMessage);
-    const visibleWarnings = rawWarnings
-      .filter((warning) => !isMoneyWeightedMessage(warning))
-      .map((warning) => presentWarning(warning, accountNamesById, numberFormatting));
-    const moneyWeightedWarnings = rawMoneyWeightedWarnings.map((warning) =>
-      presentMoneyWeightedWarning(warning, accountNamesById, t, numberFormatting),
-    );
-    const rawReason = selectedMetricValue == null ? firstNotApplicableReason(found) : undefined;
-    const showAnnualizedMoneyWeightedReturn =
-      shouldDisplayAnnualizedPerformanceReturn(found) && found.returns.annualizedIrr != null;
-    const moneyWeightedReturn = showAnnualizedMoneyWeightedReturn
-      ? Number(found.returns.annualizedIrr)
-      : metricValue(found, "irr");
-    const rawMoneyWeightedReason =
-      moneyWeightedReturn == null ? firstMoneyWeightedReason(found) : undefined;
-    const presentedMoneyWeightedReason = rawMoneyWeightedReason
-      ? presentMoneyWeightedWarning(rawMoneyWeightedReason, accountNamesById, t, numberFormatting)
-      : undefined;
-    const moneyWeightedReason =
-      presentedMoneyWeightedReason ??
-      (moneyWeightedReturn == null ? moneyWeightedWarnings[0] : undefined);
-    // Money-weighted return needs cash flows; a benchmark symbol never has them.
-    const showMoneyWeightedReturn =
-      found.mode !== "symbolPriceBased" &&
-      (moneyWeightedReturn != null ||
-        Boolean(moneyWeightedReason) ||
-        moneyWeightedWarnings.length > 0);
-    const moneyWeightedReturnLabel = showAnnualizedMoneyWeightedReturn
-      ? t("performance:metric.annualized_mwr")
-      : t("performance:metric.money_weighted_return");
-    const moneyWeightedHelpWarnings = [
-      ...moneyWeightedWarnings,
-      ...(moneyWeightedReason ? [moneyWeightedReason] : []),
-    ];
-    const periodPnl = found.mode === "symbolPriceBased" ? null : performancePeriodPnl(found);
-    const helpItems: StripHelpItem[] = [
-      {
-        label: selectedMetricPresentation.label,
-        infoText: selectedMetricPresentation.infoText,
-        warningText: visibleWarnings,
-      },
-      ...(showMoneyWeightedReturn
-        ? [
-            {
-              label: moneyWeightedReturnLabel,
-              infoText: t(MONEY_WEIGHTED_RETURN_INFO_KEY),
-              warningText: moneyWeightedHelpWarnings,
-            },
-          ]
-        : []),
-      {
-        label: t("performance:metric.annualized_return"),
-        infoText: t(annualizedReturnInfo),
-      },
-      {
-        label: t("performance:metric.volatility"),
-        infoText: t(volatilityInfo),
-      },
-      {
-        label: t("performance:metric.max_drawdown"),
-        infoText: t(maxDrawdownInfo),
-      },
-      ...(periodPnl != null
-        ? [
-            {
-              label: t("performance:metric.gain_loss"),
-              infoText: t("performance:metric.gain_loss_info"),
-            },
-          ]
-        : []),
-    ];
-    return {
-      id: found.id,
+    return buildSelectedItemData({
+      id: selectedPerformanceData.result.id,
       name: selectedPerformanceData.name,
-      result: found,
-      chartMetric: selectedMetric,
-      selectedMetricValue,
-      selectedMetricReason: rawReason
-        ? presentWarning(rawReason, accountNamesById, numberFormatting)
-        : undefined,
-      warningTerms: Array.from(accountNamesById.values()),
-      // Annualizing a few months extrapolates them into a misleading yearly rate.
-      annualizedReturn: shouldDisplayAnnualizedPerformanceReturn(found)
-        ? annualizedDisplayMetricValue(found, selectedMetric)
-        : null,
-      moneyWeightedReturn,
-      moneyWeightedReturnLabel,
-      moneyWeightedWarnings: moneyWeightedHelpWarnings,
-      showMoneyWeightedReturn,
-      volatility: metricValue(found, "volatility"),
-      maxDrawdown: metricValue(found, "drawdown"),
-      periodPnl,
-      helpItems,
-      ...selectedMetricPresentation,
-      trackingModeBadge: trackingModeBadge(found, t),
-      returnWarnings: visibleWarnings,
-      volatilityWarnings: [],
-      warnings: visibleWarnings,
-      notApplicableReasons: found.dataQuality.notApplicableReasons ?? [],
-    };
-  }, [selectedPerformanceData, accountNamesById, numberFormatting, t]);
+      result: selectedPerformanceData.result,
+      isSymbol: selectedPerformanceData.isSymbol,
+      returnView,
+      hasBenchmarkReplayScope: Boolean(benchmarkScope),
+      replayScopeName: benchmarkReplayScopeName,
+      accountNamesById,
+      numberFormatting,
+      t,
+    });
+  }, [
+    selectedPerformanceData,
+    returnView,
+    benchmarkScope,
+    benchmarkReplayScopeName,
+    accountNamesById,
+    numberFormatting,
+    t,
+  ]);
 
   const preserveCurrentChartAnchor = (fallbackId: string) => {
     setSelectedItemId(
@@ -1669,6 +1404,16 @@ export default function PerformancePage() {
     }
     return values.size ? values : null;
   }, [isMobile, scrubDate, visibleChartData]);
+  const { measuredDateRange, attributionDateRange } = useMemo(
+    () =>
+      performanceDateRanges({
+        result: selectedPerformanceData?.result,
+        isSymbol: Boolean(selectedPerformanceData?.isSymbol),
+        requestedStartDate,
+        formatCalendarDateRange: dateFormatting.formatCalendarDateRange,
+      }),
+    [dateFormatting, requestedStartDate, selectedPerformanceData],
+  );
   const chartStartDate = visibleChartData[0]?.returns[0]?.date;
   const scrubDateLabel =
     scrubValues && scrubDate ? dateFormatting.formatCalendarDate(scrubDate) : null;
@@ -1714,11 +1459,6 @@ export default function PerformancePage() {
           isPlotted={plotState.isPlotted}
           isHidden={hiddenSeriesIds.includes(item.id) && item.id !== activeChartAnchorId}
           plotReason={plotState.reason}
-          contextLabel={
-            selectedChartMetric === "valueReturn" && item.type === "symbol"
-              ? t("performance:reference")
-              : undefined
-          }
           onSelect={() => handleSeriesSelect(item)}
           onDelete={(e) => handleBadgeDelete(e, item)}
           color={plotState.isPlotted ? chartColorMap.get(item.id) : undefined}
@@ -1745,7 +1485,8 @@ export default function PerformancePage() {
       </div>
 
       <div className="flex flex-col space-y-4">
-        <div className="flex items-center justify-end gap-2 md:hidden">
+        <div className="flex flex-wrap items-center justify-end gap-2 md:hidden">
+          <ReturnMethodToggle size="compact" />
           <AccountScopeSelector value={accountScope} onChange={setAccountScope} />
           <DateRangeSelector
             asOf={today}
@@ -1828,6 +1569,8 @@ export default function PerformancePage() {
             />
             <BenchmarkSymbolSelector onSelect={handleSymbolSelect} className={addButtonClassName} />
           </div>
+          {/* The header has no room beside the page tabs; the method sits with the chart's items. */}
+          <ReturnMethodToggle size="compact" className="ms-auto shrink-0" />
         </div>
 
         {/* Mobile sheets controlled by dropdown - rendered but hidden by Sheet component */}
@@ -1864,7 +1607,7 @@ export default function PerformancePage() {
                   {t("performance:performance")}
                 </CardTitle>
                 <CardDescription className="mt-0.5 truncate text-xs sm:text-sm">
-                  {[scrubDateLabel ?? displayDateRange, selectedItemData?.name]
+                  {[scrubDateLabel ?? measuredDateRange ?? displayDateRange, selectedItemData?.name]
                     .filter(Boolean)
                     .join(" · ")}
                 </CardDescription>
@@ -1887,7 +1630,7 @@ export default function PerformancePage() {
                 <div className={cn("flex flex-col items-start gap-1", METRIC_TAP_AREA_CLASS)}>
                   <MetricTile
                     variant="hero"
-                    label={stripReturnLabel(selectedItemData?.label, t)}
+                    label={selectedItemData?.shortLabel ?? t("performance:metric.return")}
                     value={
                       scrubValues
                         ? (scrubValues.get(activeChartAnchorId ?? "") ?? null)
@@ -1912,7 +1655,7 @@ export default function PerformancePage() {
                         warnings={selectedItemData.warnings}
                         warningTerms={selectedItemData.warningTerms}
                         itemName={selectedItemData.name}
-                        dateRangeLabel={displayDateRange}
+                        dateRangeLabel={attributionDateRange ?? displayDateRange}
                         isMobile={isMobile}
                         label={t("performance:metric.gain_loss")}
                       />
@@ -1927,18 +1670,13 @@ export default function PerformancePage() {
                     scrubValues && "opacity-40",
                   )}
                 >
-                  {selectedItemData?.showMoneyWeightedReturn && (
+                  {selectedItemData?.showSecondaryReturn && (
                     <MetricTile
                       variant="mini"
-                      label={
-                        selectedItemData.moneyWeightedReturnLabel ===
-                        t("performance:metric.annualized_mwr")
-                          ? t("performance:metric.ann_mwr_short")
-                          : t("performance:metric.mwr_short")
-                      }
-                      value={selectedItemData.moneyWeightedReturn}
-                      infoText={t(MONEY_WEIGHTED_RETURN_INFO_KEY)}
-                      warningText={selectedItemData.moneyWeightedWarnings}
+                      label={selectedItemData.secondaryReturnShortLabel}
+                      value={selectedItemData.secondaryReturn}
+                      infoText={selectedItemData.secondaryReturnInfoText}
+                      warningText={selectedItemData.secondaryReturnWarnings}
                       boldTerms={selectedItemData.warningTerms}
                     />
                   )}
@@ -1972,7 +1710,7 @@ export default function PerformancePage() {
             {performanceData && performanceData.length > 0 && !isMobile && (
               <div className="grid grid-cols-2 gap-2 md:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
                 <MetricTile
-                  label={stripReturnLabel(selectedItemData?.label, t)}
+                  label={selectedItemData?.shortLabel ?? t("performance:metric.return")}
                   value={selectedItemData?.selectedMetricValue ?? null}
                   infoText={selectedItemData?.infoText ?? t(SIMPLE_RETURN_INFO_KEY)}
                   warningText={[
@@ -1983,12 +1721,12 @@ export default function PerformancePage() {
                   ]}
                   boldTerms={selectedItemData?.warningTerms}
                 />
-                {selectedItemData?.showMoneyWeightedReturn && (
+                {selectedItemData?.showSecondaryReturn && (
                   <MetricTile
-                    label={selectedItemData.moneyWeightedReturnLabel}
-                    value={selectedItemData.moneyWeightedReturn}
-                    infoText={t(MONEY_WEIGHTED_RETURN_INFO_KEY)}
-                    warningText={selectedItemData.moneyWeightedWarnings}
+                    label={selectedItemData.secondaryReturnLabel}
+                    value={selectedItemData.secondaryReturn}
+                    infoText={selectedItemData.secondaryReturnInfoText}
+                    warningText={selectedItemData.secondaryReturnWarnings}
                     boldTerms={selectedItemData.warningTerms}
                   />
                 )}
@@ -2019,7 +1757,7 @@ export default function PerformancePage() {
                     warnings={selectedItemData.warnings}
                     warningTerms={selectedItemData.warningTerms}
                     itemName={selectedItemData.name}
-                    dateRangeLabel={displayDateRange}
+                    dateRangeLabel={attributionDateRange ?? displayDateRange}
                     isMobile={isMobile}
                     label={t("performance:metric.gain_loss")}
                   />
@@ -2047,6 +1785,7 @@ export default function PerformancePage() {
               <div className="h-72 sm:h-80 md:h-[max(22rem,calc(100vh-30rem))]">
                 <PerformanceContent
                   chartData={visibleChartData}
+                  emptyChartReason={emptyChartReason}
                   isLoading={isLoadingPerformance || isAccountsLoading}
                   hasErrors={hasErrors || isAccountsError}
                   errorMessages={
@@ -2063,11 +1802,16 @@ export default function PerformancePage() {
                   onSelect={handleSeriesSelect}
                   onToggleHidden={toggleSeriesHidden}
                   scrubValues={scrubValues}
+                  benchmarkReplayScopeName={benchmarkReplayScopeName}
                 />
               )}
             </div>
           </CardContent>
         </Card>
+
+        {monthlyReturnsItem && (
+          <MonthlyReturnsCard item={monthlyReturnsItem} today={todayISO} isMobile={isMobile} />
+        )}
       </div>
     </>
   );

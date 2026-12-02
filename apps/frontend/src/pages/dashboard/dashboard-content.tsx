@@ -1,3 +1,4 @@
+import { isValuationComplete } from "@/lib/valuation";
 import { useTranslation } from "react-i18next";
 import { formatZonedDateKey } from "@/features/spending/lib/timezone";
 import { calculatePerformanceSummary } from "@/adapters";
@@ -8,13 +9,14 @@ import { useHoldings } from "@/hooks/use-holdings";
 import { HoldingsScopeNotice } from "@/components/holdings-scope-notice";
 import { useValuationHistory } from "@/hooks/use-valuation-history";
 import { HoldingType, isAlternativeAssetKind } from "@/lib/constants";
-import { performancePeriodPnl, performanceSummaryReturn } from "@/lib/performance";
+import { ReturnPercent } from "@/components/return-percent";
+import { performancePeriodPnl } from "@/lib/performance";
 import { QueryKeys } from "@/lib/query-keys";
 import { useSettingsContext } from "@/lib/settings-provider";
 import { PortfolioUpdateTrigger } from "@/pages/dashboard/portfolio-update-trigger";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { TimePeriod as UITimePeriod } from "@wealthfolio/ui";
-import { GainAmount, GainPercent, IntervalSelector } from "@wealthfolio/ui";
+import { GainAmount, IntervalSelector } from "@wealthfolio/ui";
 import { SpendingDatePicker } from "@/features/spending/components/spending-date-picker";
 import { PeriodNavigation } from "@/features/spending/components/period-navigation";
 import { Skeleton } from "@wealthfolio/ui/components/ui/skeleton";
@@ -144,10 +146,17 @@ export function DashboardContent({
     retry: 1,
   });
 
-  const gainLossAmount = performancePeriodPnl(portfolioPerformance);
-  const simpleReturn = performanceSummaryReturn(portfolioPerformance);
+  const hasIncompleteHistory =
+    valuationHistory?.some((point) => !isValuationComplete(point.valueStatus)) ?? false;
+  const hasIncompletePeriod =
+    ((endDate === undefined || endDate >= todayISO) &&
+      !isValuationComplete(portfolioCurrentValuation?.summary.valueStatus)) ||
+    hasIncompleteHistory;
+  const gainLossAmount = hasIncompletePeriod ? null : performancePeriodPnl(portfolioPerformance);
   const isCurrentValuationUnavailable =
-    !isCurrentValuationLoading && !portfolioCurrentValuation && Boolean(currentValuationError);
+    !isCurrentValuationLoading &&
+    (!isValuationComplete(portfolioCurrentValuation?.summary.valueStatus) ||
+      (!portfolioCurrentValuation && Boolean(currentValuationError)));
   const portfolioSourceDataAsOf =
     portfolioCurrentValuation?.summary.sourceDataAsOf ??
     (!isCurrentValuationUnavailable
@@ -159,8 +168,8 @@ export function DashboardContent({
       valuationHistory
         // A day the engine could not fully convert carries a partial value;
         // it is not plotted rather than drawn as if it were complete.
-        ?.filter((item) => item.valueStatus !== "unavailable")
-        .map((item) => ({
+        ?.map((item) => ({
+          isUnavailable: !isValuationComplete(item.valueStatus),
           date: item.valuationDate,
           totalValue: item.totalValueBase,
           netContribution: item.netContributionBase,
@@ -245,17 +254,12 @@ export function DashboardContent({
                 )}
                 {/* Stretch: the row centres its items, so an empty divider has no height. */}
                 <div className="border-secondary my-1 self-stretch border-e pe-2" />
-                {simpleReturn == null ? (
-                  <span className="text-muted-foreground lg:text-md text-sm font-light">
-                    {t("performance:not_available")}
-                  </span>
-                ) : (
-                  <GainPercent
-                    className="lg:text-md text-sm font-light"
-                    value={simpleReturn}
-                    animated={true}
-                  />
-                )}
+                <ReturnPercent
+                  result={hasIncompletePeriod ? null : portfolioPerformance}
+                  className="lg:text-md text-sm font-light"
+                  unavailableClassName="lg:text-md text-sm font-light"
+                  animated={true}
+                />
               </>
             )}
             {period.isHistorical && (
@@ -315,7 +319,7 @@ export function DashboardContent({
         {/* Two columns once the content area, not the window (the sidebar may be open),
             fits Accounts beside the 24rem right column. */}
         <div className="@container grow px-4 pt-14 pb-[var(--mobile-nav-total-offset)] md:px-6 md:pt-12 md:pb-6 lg:px-10 lg:pt-14 lg:pb-8">
-          <div className="grid grid-cols-1 gap-8 @min-[53rem]:grid-cols-[minmax(0,2fr)_minmax(24rem,1fr)] @min-[53rem]:gap-20">
+          <div className="grid grid-cols-1 gap-8 @min-[53rem]:grid-cols-[minmax(0,2fr)_minmax(24rem,1fr)] @min-[53rem]:gap-12">
             <div>
               <AccountsSummary
                 accountIds={accountIds}

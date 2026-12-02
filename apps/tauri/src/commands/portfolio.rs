@@ -11,7 +11,7 @@ use crate::{
 };
 
 use chrono::NaiveDate;
-use log::{debug, info};
+use log::{debug, info, warn};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -127,6 +127,31 @@ fn performance_accounts_by_id(
         .collect())
 }
 
+struct ResolvedPerformanceScope {
+    resolved: wealthfolio_core::portfolios::ResolvedAccountScope,
+    accounts_by_id: HashMap<String, Account>,
+    account_ids: Vec<String>,
+}
+
+fn resolve_performance_scope_accounts(
+    state: &ServiceContext,
+    filter: AccountScopeInput,
+) -> Result<ResolvedPerformanceScope, String> {
+    let base_currency = state.get_base_currency();
+    let account_filter = filter.into_account_filter()?;
+    let resolved = state
+        .portfolio_service()
+        .resolve_account_scope(&account_filter, &base_currency)
+        .map_err(|e| e.to_string())?;
+    let accounts_by_id = performance_accounts_by_id(state, &resolved.account_ids)?;
+    let account_ids = performance_account_ids_from_map(&accounts_by_id, &resolved.account_ids);
+    Ok(ResolvedPerformanceScope {
+        resolved,
+        accounts_by_id,
+        account_ids,
+    })
+}
+
 fn income_account_ids(
     state: &ServiceContext,
     account_ids: &[String],
@@ -203,6 +228,18 @@ async fn resolve_scope(
         .map_err(|e| e.to_string())
 }
 
+/// Resolves a scope to the accounts whose holdings it reports.
+fn resolve_holdings_scope(
+    filter: &AccountScope,
+    state: &ServiceContext,
+) -> Result<ResolvedAccountScope, String> {
+    let base_currency = state.get_base_currency();
+    state
+        .portfolio_service()
+        .resolve_account_scope_for_purpose(filter, &base_currency, AccountPurpose::Holdings)
+        .map_err(|e| e.to_string())
+}
+
 async fn resolve_current_valuation_scope(
     filter: &AccountScope,
     state: &ServiceContext,
@@ -276,15 +313,15 @@ async fn get_holdings_scope_for_filter(
     include_closed: bool,
 ) -> Result<HoldingsScope, String> {
     let base_currency = state.get_base_currency();
-    let resolved = resolve_scope(&filter, state).await?;
-    let account_ids = holdings_account_ids(state, &resolved.account_ids)?;
+    let resolved = resolve_holdings_scope(&filter, state)?;
+    let account_ids = &resolved.account_ids;
     if account_ids.is_empty() {
         return Ok(HoldingsScope::default());
     }
     state
         .holdings_service()
         .get_holdings_scope(
-            &account_ids,
+            account_ids,
             &base_currency,
             &resolved.scope_id,
             include_closed,
@@ -316,20 +353,24 @@ pub async fn get_holding(
 pub async fn get_asset_holdings(
     state: ProfileAccess,
     asset_id: String,
+    filter: Option<AccountScopeInput>,
 ) -> Result<HoldingsListResponse, String> {
     let context = state.context()?;
-    debug!("Get holdings for asset {} across all accounts", asset_id);
+    debug!("Get holdings for asset {}", asset_id);
     let base_currency = context.get_base_currency();
-    let accounts = context
-        .account_service()
-        .get_active_accounts()
-        .map_err(|e| format!("Failed to get accounts: {}", e))?;
-
-    let ids = accounts
-        .into_iter()
-        .filter(|account| account_supports_portfolio_scope(account, AccountPurpose::Holdings))
-        .map(|account| account.id)
-        .collect::<Vec<_>>();
+    let ids = if let Some(filter) = filter {
+        let filter = filter.into_account_filter()?;
+        resolve_holdings_scope(&filter, &context)?.account_ids
+    } else {
+        context
+            .account_service()
+            .get_active_accounts()
+            .map_err(|e| format!("Failed to get accounts: {}", e))?
+            .into_iter()
+            .filter(|account| account_supports_portfolio_scope(account, AccountPurpose::Holdings))
+            .map(|account| account.id)
+            .collect::<Vec<_>>()
+    };
     context
         .holdings_service()
         .get_asset_holdings_scope(&ids, &asset_id, &base_currency)
@@ -361,8 +402,8 @@ pub async fn get_portfolio_allocations(
     let context = state.context()?;
     let base_currency = context.get_base_currency();
     let filter = filter.into_account_filter()?;
-    let resolved = resolve_scope(&filter, &context).await?;
-    let account_ids = holdings_account_ids(&context, &resolved.account_ids)?;
+    let resolved = resolve_holdings_scope(&filter, &context)?;
+    let account_ids = &resolved.account_ids;
     if account_ids.len() == 1 {
         context
             .allocation_service()
@@ -372,11 +413,7 @@ pub async fn get_portfolio_allocations(
     } else {
         context
             .allocation_service()
-            .get_portfolio_allocations_for_accounts(
-                &account_ids,
-                &base_currency,
-                &resolved.scope_id,
-            )
+            .get_portfolio_allocations_for_accounts(account_ids, &base_currency, &resolved.scope_id)
             .await
             .map_err(|e| e.to_string())
     }
@@ -392,8 +429,8 @@ pub async fn get_holdings_by_allocation(
     let context = state.context()?;
     let base_currency = context.get_base_currency();
     let filter = filter.into_account_filter()?;
-    let resolved = resolve_scope(&filter, &context).await?;
-    let account_ids = holdings_account_ids(&context, &resolved.account_ids)?;
+    let resolved = resolve_holdings_scope(&filter, &context)?;
+    let account_ids = &resolved.account_ids;
     if account_ids.len() == 1 {
         context
             .allocation_service()
@@ -404,7 +441,7 @@ pub async fn get_holdings_by_allocation(
         context
             .allocation_service()
             .get_holdings_by_allocation_for_accounts(
-                &account_ids,
+                account_ids,
                 &base_currency,
                 &taxonomy_id,
                 &category_id,
@@ -447,13 +484,9 @@ pub async fn get_historical_valuations(
         .transpose()?;
 
     let result = if let Some(input) = filter {
-        let base_currency = context.get_base_currency();
         let account_filter = input.into_account_filter()?;
-        let resolved = context
-            .portfolio_service()
-            .resolve_account_scope(&account_filter, &base_currency)
-            .map_err(|e| e.to_string())?;
-        let account_ids = holdings_account_ids(context.as_ref(), &resolved.account_ids)?;
+        let resolved = resolve_holdings_scope(&account_filter, &context)?;
+        let account_ids = &resolved.account_ids;
         if account_ids.is_empty() {
             Ok(Vec::new())
         } else if account_ids.len() == 1 {
@@ -466,7 +499,7 @@ pub async fn get_historical_valuations(
                 .valuation_service()
                 .get_historical_valuation_totals_for_accounts(
                     &resolved.scope_id,
-                    &account_ids,
+                    account_ids,
                     &resolved.base_currency,
                     from_date_opt,
                     to_date_opt,
@@ -485,12 +518,8 @@ pub async fn get_historical_valuations(
             .get_historical_valuations(&account_id, from_date_opt, to_date_opt)
             .map_err(|e| e.to_string())
     } else {
-        let base_currency = context.get_base_currency();
-        let resolved = context
-            .portfolio_service()
-            .resolve_account_scope(&AccountScope::All, &base_currency)
-            .map_err(|e| e.to_string())?;
-        let account_ids = holdings_account_ids(context.as_ref(), &resolved.account_ids)?;
+        let resolved = resolve_holdings_scope(&AccountScope::All, &context)?;
+        let account_ids = &resolved.account_ids;
         if account_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -498,7 +527,7 @@ pub async fn get_historical_valuations(
             .valuation_service()
             .get_historical_valuation_totals_for_accounts(
                 &resolved.scope_id,
-                &account_ids,
+                account_ids,
                 &resolved.base_currency,
                 from_date_opt,
                 to_date_opt,
@@ -574,7 +603,7 @@ pub async fn get_current_valuation(
         account_service.as_ref(),
         snapshot_service.as_ref(),
         asset_service.as_ref(),
-        quote_service.as_ref(),
+        quote_service,
         fx_service.as_ref(),
     );
 
@@ -699,15 +728,38 @@ pub async fn calculate_performance_history(
         "TRANSACTIONS" => Some(TrackingMode::Transactions),
         _ => None,
     });
+    // A benchmark with a scope replays that scope's deposits and withdrawals.
+    if item_type == "symbol" {
+        if let Some(filter) = filter {
+            // A scope that cannot be resolved has nothing to replay: the
+            // benchmark keeps its price return and withholds its
+            // money-weighted view.
+            let account_ids = match resolve_performance_scope_accounts(context.as_ref(), filter) {
+                Ok(scope) => scope.account_ids,
+                // The error text can carry account data: it stays out of the log.
+                Err(_) => {
+                    warn!("Benchmark scope not resolved; deposits not replayed");
+                    Vec::new()
+                }
+            };
+            return context
+                .performance_service()
+                .calculate_symbol_performance_replayed(
+                    &item_id,
+                    start_date_opt,
+                    end_date_opt,
+                    &account_ids,
+                )
+                .await
+                .map_err(|e| format!("Failed to calculate performance: {}", e));
+        }
+    }
     if let (true, Some(filter)) = (item_type == "account", filter) {
-        let base_currency = context.get_base_currency();
-        let account_filter = filter.into_account_filter()?;
-        let resolved = context
-            .portfolio_service()
-            .resolve_account_scope(&account_filter, &base_currency)
-            .map_err(|e| e.to_string())?;
-        let accounts_by_id = performance_accounts_by_id(context.as_ref(), &resolved.account_ids)?;
-        let account_ids = performance_account_ids_from_map(&accounts_by_id, &resolved.account_ids);
+        let ResolvedPerformanceScope {
+            resolved,
+            accounts_by_id,
+            account_ids,
+        } = resolve_performance_scope_accounts(context.as_ref(), filter)?;
         if account_ids.is_empty() {
             let mut result = empty_performance_metrics(
                 &resolved.scope_id,

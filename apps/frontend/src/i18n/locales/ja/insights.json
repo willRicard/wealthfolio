@@ -71,6 +71,8 @@
   },
   "networth": {
     "attention": {
+      "missing_fx": "為替レートなし：",
+      "review_valuation": "評価の問題を確認",
       "title": "確認が必要な項目",
       "update_value": "評価額を更新",
       "update_balance": "残高を更新",
@@ -132,7 +134,15 @@
       "debt_added": "新規負債",
       "per_month": "/月"
     },
-    "days_ago_other": "{{count}}日前"
+    "days_ago_other": "{{count}}日前",
+    "flow": {
+      "show": "フローを表示",
+      "hide": "フローを隠す",
+      "debts_label": "負債",
+      "other_holdings_other": "その他 {{count}} 件の保有",
+      "unattributed": "その他",
+      "node_aria": "{{name}} — {{amount}}"
+    }
   },
   "highlights": {
     "movers": "値動き上位",

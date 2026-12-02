@@ -92,6 +92,9 @@ function renderIssueSheet(issue: HealthIssue) {
               onDismiss={noop}
               onFix={noop}
               onRunFixAction={noop}
+              isDismissed={false}
+              onRestore={() => undefined}
+              isRestoring={false}
               isDismissing={false}
               isFixing={false}
             />
@@ -199,6 +202,47 @@ describe("IssueDetailSheet", () => {
     expect(screen.getByText("Details")).toBeInTheDocument();
     expect(screen.getByText("First went negative on 2026-06-01.")).toBeInTheDocument();
     expect(screen.getByText(/Likely missing Transfer In/i)).toBeInTheDocument();
+  });
+
+  it("wraps a long evidence row so its whole text can be read", () => {
+    const label = "QDE · Jul 16, 2026 · X4 early expiry → QDE260717C00100000 × 2 contracts";
+    renderIssueSheet({
+      ...baseIssue,
+      category: "DATA_CONSISTENCY",
+      diagnostics: [
+        {
+          ...diagnosticMeta,
+          code: "OPTION_EXPIRY_WITHOUT_CONTRACT",
+          title: "Expiries to link",
+          explanation: "Each row shows the contract the expiry moves to.",
+          evidence: [{ label: "Item", value: label }],
+          actions: [],
+        },
+      ],
+    });
+
+    expect(screen.getByText(label)).not.toHaveClass("truncate");
+  });
+
+  it("breaks a long unbroken evidence value inside its row", () => {
+    const value = "QDE260717C00100000QDE260717C00100000QDE260717C00100000";
+    renderIssueSheet({
+      ...baseIssue,
+      category: "DATA_CONSISTENCY",
+      diagnostics: [
+        {
+          ...diagnosticMeta,
+          code: "OPTION_EXPIRY_WITHOUT_CONTRACT",
+          title: "Expiries to link",
+          explanation: "Each row shows the contract the expiry moves to.",
+          entities: [{ id: "expiry-1", kind: value, label: "Expiry" }],
+          evidence: [],
+          actions: [],
+        },
+      ],
+    });
+
+    expect(screen.getByText(value)).toHaveClass("min-w-0", "break-words");
   });
 
   it("serializes filtered activity navigation query params", () => {
@@ -312,6 +356,9 @@ describe("IssueDetailSheet", () => {
           onDismiss={noop}
           onFix={noop}
           onRunFixAction={noop}
+          isDismissed={false}
+          onRestore={() => undefined}
+          isRestoring={false}
           isDismissing={false}
           isFixing={false}
         />
@@ -511,6 +558,9 @@ describe("IssueDetailSheet", () => {
           onDismiss={noop}
           onFix={noop}
           onRunFixAction={onRunFixAction}
+          isDismissed={false}
+          onRestore={() => undefined}
+          isRestoring={false}
           isDismissing={false}
           isFixing={false}
         />
@@ -536,6 +586,9 @@ describe("IssueDetailSheet", () => {
           onDismiss={noop}
           onFix={noop}
           onRunFixAction={onRunFixAction}
+          isDismissed={false}
+          onRestore={() => undefined}
+          isRestoring={false}
           isDismissing={false}
           isFixing={false}
         />
@@ -553,8 +606,8 @@ describe("IssueDetailSheet", () => {
     renderIssueSheet({
       ...diagnosticIssue,
       title: "3 price dates need review",
-      message:
-        "Some trading days are missing exact market prices. If a date was a market holiday, dismiss this issue.",
+      code: "data_incomplete_valuation_value",
+      params: { count: 3 },
       diagnostics: [
         {
           ...diagnosticMeta,
@@ -649,7 +702,13 @@ describe("IssueDetailSheet", () => {
     expect(screen.getByText(/1 missing trading day/i)).toBeInTheDocument();
     expect(screen.getByText("Prices by investment")).toBeInTheDocument();
     expect(screen.getByText(/2 investments/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/holidays or non-trading days/i).length).toBeGreaterThan(0);
+    // Nothing was carried forward to these days: the issue's own explanation.
+    expect(
+      screen.getByText(
+        /a 0 can mean the symbol is wrong or the price is too small for the provider to report/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/carried-forward|holidays/i)).not.toBeInTheDocument();
     expect(screen.queryByText("About this issue")).not.toBeInTheDocument();
     expect(screen.queryByText("No price found")).not.toBeInTheDocument();
 
@@ -719,6 +778,9 @@ describe("IssueDetailSheet", () => {
           onDismiss={noop}
           onFix={noop}
           onRunFixAction={noop}
+          isDismissed={false}
+          onRestore={() => undefined}
+          isRestoring={false}
           isDismissing={false}
           isFixing={false}
         />

@@ -825,8 +825,21 @@ to see these APIs in action.
 ## Performance API
 
 Calculate portfolio and account performance metrics with historical analysis.
-`returns.irr` is the selected-period money-weighted return.
-`returns.annualizedIrr` is the annualized XIRR on the same dated cash flows.
+`returns` holds one view per return method, each with `period`, `annualized`,
+`series` (from `calculateHistory`) and an `unavailableReason` when `period` is
+missing:
+
+- `returns.twr`: time-weighted return; deposits and withdrawals do not move it.
+- `returns.moneyWeighted`: the internal rate of return on the dated deposits and
+  withdrawals, for the period; `annualized` is the same rate over a year, from
+  one year of history. Unavailable for a holdings account and for a scope that
+  includes one.
+- `returns.returnOnCost`: ROI. Gain over book cost for holdings accounts over
+  their full history; for a scope that mixes holdings and transactions accounts,
+  their summed gains over their summed capital. It has no yearly rate.
+
+`Settings.defaultReturnMetric` (`'twr'` or `'irr'`) is the method the person
+chose to see.
 
 ### Methods
 
@@ -841,7 +854,11 @@ const history = await ctx.api.performance.calculateHistory(
   "2024-01-01",
   "2024-12-31",
 );
-console.log(history.returns.twr, history.returns.irr, history.series);
+console.log(
+  history.returns.twr.period,
+  history.returns.moneyWeighted.period,
+  history.returns.twr.series,
+);
 ```
 
 #### `calculateSummary(args: { itemType: 'account' | 'symbol'; itemId: string; startDate?: string | null; endDate?: string | null; }): Promise<PerformanceResult>`
@@ -856,8 +873,8 @@ const summary = await ctx.api.performance.calculateSummary({
   endDate: "2024-12-31",
 });
 console.log(
-  summary.returns.twr ?? summary.returns.valueReturn,
-  summary.returns.irr,
+  summary.returns.twr.period ?? summary.returns.returnOnCost.period,
+  summary.returns.moneyWeighted.period,
   summary.risk.maxDrawdown,
 );
 ```
@@ -1426,6 +1443,47 @@ await ctx.api.storage.delete("prefs");
 
 Securely store and retrieve sensitive data like API keys and tokens. All data is
 scoped to your addon for security.
+
+On Windows, the host transparently splits values that exceed Credential
+Manager's per-entry limit and reassembles them on reads. Add-ons do not need to
+split values or inspect platform error messages. Each value may contain up to 1
+MiB of UTF-8 data on Windows, subject to the system credential store's available
+capacity. Existing single-entry credentials remain readable, and deleting a
+secret removes its chunks. A missing or invalid chunk causes `get` to reject; it
+does not return a partial value or `null`.
+
+Chunked values require a host version that supports this format. Older host
+versions cannot reconstruct values written in chunks. They also cannot remove
+the chunks or their metadata when replacing or deleting a secret. If you
+downgrade, replace or delete that secret, and upgrade again, the old chunked
+value can reappear because its metadata still takes precedence. Before
+downgrading, delete affected secrets using this API in a host that supports
+chunking, then configure them again in the older host.
+
+Other platforms continue to use their existing native or file-backed secret
+storage.
+
+Rejected host calls expose a stable `code` property on the `Error` when the host
+can classify the failure. `SECRET_TOO_LARGE` means the value exceeds the storage
+limit; `SECRET_STORE_UNAVAILABLE` means the system credential store cannot be
+accessed or has insufficient capacity. A refused chunked write preserves the
+previous value. Messages are localized and must not be parsed to identify a
+failure. Older host versions may omit `code`.
+
+```typescript
+try {
+  await ctx.api.secrets.set("auth-token", userAuthToken);
+} catch (error) {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "SECRET_STORE_UNAVAILABLE"
+  ) {
+    // Ask the user to check credential store access and available capacity.
+  }
+  throw error;
+}
+```
 
 ### Methods
 

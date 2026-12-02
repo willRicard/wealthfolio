@@ -72,6 +72,8 @@
   },
   "networth": {
     "attention": {
+      "missing_fx": "Missing exchange rate:",
+      "review_valuation": "Review valuation issues",
       "title": "Needs attention",
       "update_value": "Update value",
       "update_balance": "Update balance",
@@ -134,7 +136,16 @@
       "per_month": "/mo"
     },
     "days_ago_one": "{{count}}d ago",
-    "days_ago_other": "{{count}}d ago"
+    "days_ago_other": "{{count}}d ago",
+    "flow": {
+      "show": "Show flow",
+      "hide": "Hide flow",
+      "debts_label": "Debts",
+      "other_holdings_one": "{{count}} smaller holding",
+      "other_holdings_other": "{{count}} smaller holdings",
+      "unattributed": "Other",
+      "node_aria": "{{name}} — {{amount}}"
+    }
   },
   "highlights": {
     "movers": "Top movers",

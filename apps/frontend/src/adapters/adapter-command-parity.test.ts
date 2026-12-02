@@ -231,6 +231,25 @@ describe("adapter command parity", () => {
     expect(await invoke("rerun_categorization_rules", { onlyUncategorized: true })).toBe(1);
   });
 
+  it("links and unlinks a liability through the server's link-liability route", async () => {
+    const url = "/api/v1/alternative-assets/loan%2Fone/link-liability";
+
+    const link = stubFetch(null);
+    await invoke("link_liability", {
+      liabilityId: "loan/one",
+      request: { targetAssetId: "home" },
+    });
+    expect(lastCall(link)).toEqual({
+      url,
+      method: "POST",
+      body: JSON.stringify({ targetAssetId: "home" }),
+    });
+
+    const unlink = stubFetch(null);
+    await invoke("unlink_liability", { liabilityId: "loan/one" });
+    expect(lastCall(unlink)).toMatchObject({ url, method: "DELETE" });
+  });
+
   it("registers every command reachable from the web adapter", () => {
     const files = [
       ...collectSourceFiles(path.join(frontendSrcDir, "adapters/shared")),
@@ -396,6 +415,31 @@ describe("cloud backup capture transport", () => {
     expect(new Headers(mock.mock.calls[0][1]!.headers).get("Content-Type")).toBe(
       "application/json",
     );
+  });
+});
+
+describe("asset-holdings scope routing", () => {
+  it("keeps legacy asset reads on the existing GET endpoint", async () => {
+    const mock = stubFetch();
+    await invoke("get_asset_holdings", { assetId: "asset/one" });
+    const { url, method } = lastCall(mock);
+    expect(url).toBe("/api/v1/holdings/by-asset?assetId=asset%2Fone");
+    expect(method).toBe("GET");
+  });
+
+  it.each([
+    { type: "all" },
+    { type: "account", accountId: "a" },
+    { type: "accounts", accountIds: ["a", "b"] },
+    { type: "portfolio", portfolioId: "pf" },
+  ])("sends scoped asset reads through one POST request: $type", async (filter) => {
+    const mock = stubFetch();
+    await invoke("get_asset_holdings", { assetId: "cash:USD", filter });
+    expect(mock).toHaveBeenCalledTimes(1);
+    const { url, method, body } = lastCall(mock);
+    expect(url).toBe("/api/v1/holdings/by-asset/query");
+    expect(method).toBe("POST");
+    expect(JSON.parse(body as string)).toEqual({ assetId: "cash:USD", filter });
   });
 });
 

@@ -39,6 +39,10 @@ interface IssueDetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDismiss: () => void;
+  /** The issue is dismissed: the sheet offers Restore instead of Dismiss. */
+  isDismissed: boolean;
+  onRestore: () => void;
+  isRestoring: boolean;
   onFix: () => void;
   /** Runs a specific fix action from a diagnostic's "How to fix" list. */
   onRunFixAction: (action: FixAction) => void;
@@ -421,6 +425,9 @@ export function IssueDetailSheet({
   open,
   onOpenChange,
   onDismiss,
+  isDismissed,
+  onRestore,
+  isRestoring,
   onFix,
   onRunFixAction,
   isDismissing,
@@ -520,13 +527,12 @@ export function IssueDetailSheet({
             {translateIssueText(t, issue, "title")}
           </SheetTitle>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            {isGroupedPrice
-              ? t("health:sheet.groupedPriceMessage")
-              : translateIssueText(t, issue, "message")}
+            {translateIssueText(t, issue, "message")}
           </p>
         </SheetHeader>
 
-        <ScrollArea className="min-h-0 flex-1">
+        {/* The content fits the sheet, so long evidence rows wrap instead of widening it. */}
+        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:min-w-0!">
           <div className={cn("space-y-6", !isMobile && "pe-4")}>
             {!hasDiagnostics && issue.affectedItems && issue.affectedItems.length > 0 && (
               <div className="space-y-3">
@@ -689,7 +695,9 @@ export function IssueDetailSheet({
                                 const row = (
                                   <div className="flex items-center justify-between gap-3 px-3 py-2">
                                     <div className="min-w-0">
-                                      <p className="truncate text-sm">{evidenceRow.label}</p>
+                                      <p className="text-sm break-words whitespace-normal">
+                                        {evidenceRow.label}
+                                      </p>
                                       <div className="text-muted-foreground mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                                         {evidenceRow.activityIssue ? (
                                           <span className="break-all">
@@ -698,7 +706,11 @@ export function IssueDetailSheet({
                                             })}
                                           </span>
                                         ) : (
-                                          evidenceRow.value && <span>{evidenceRow.value}</span>
+                                          evidenceRow.value && (
+                                            <span className="min-w-0 break-words">
+                                              {evidenceRow.value}
+                                            </span>
+                                          )
                                         )}
                                         {evidenceRow.detail && (
                                           <span className="font-mono tabular-nums">
@@ -846,21 +858,42 @@ export function IssueDetailSheet({
             </Link>
           )}
 
-          <ActionConfirm
-            confirmTitle={t("health:detail.dismissConfirm.title")}
-            confirmMessage={t("health:detail.dismissConfirm.message")}
-            confirmButtonText={t("health:detail.dismiss")}
-            confirmButtonVariant="default"
-            handleConfirm={onDismiss}
-            isPending={isDismissing}
-            pendingText={t("health:detail.dismissConfirm.pendingText")}
-            button={
-              <Button variant="ghost" className="text-muted-foreground w-full">
-                <Icons.EyeOff className="me-2 h-4 w-4" />
-                {t("health:detail.dismiss")}
+          {isDismissed ? (
+            <>
+              <p className="text-muted-foreground text-center text-xs">
+                {t("health:dismissed.note")}
+              </p>
+              <Button
+                variant="ghost"
+                className="text-muted-foreground w-full"
+                onClick={onRestore}
+                disabled={isRestoring}
+              >
+                {isRestoring ? (
+                  <Spinner className="me-2 h-4 w-4" />
+                ) : (
+                  <Icons.Undo className="me-2 h-4 w-4" />
+                )}
+                {t("health:actions.restore")}
               </Button>
-            }
-          />
+            </>
+          ) : (
+            <ActionConfirm
+              confirmTitle={t("health:detail.dismissConfirm.title")}
+              confirmMessage={t("health:detail.dismissConfirm.message")}
+              confirmButtonText={t("health:detail.dismiss")}
+              confirmButtonVariant="default"
+              handleConfirm={onDismiss}
+              isPending={isDismissing}
+              pendingText={t("health:detail.dismissConfirm.pendingText")}
+              button={
+                <Button variant="ghost" className="text-muted-foreground w-full">
+                  <Icons.EyeOff className="me-2 h-4 w-4" />
+                  {t("health:detail.dismiss")}
+                </Button>
+              }
+            />
+          )}
         </div>
       </SheetContent>
     </Sheet>

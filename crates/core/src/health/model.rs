@@ -163,6 +163,21 @@ impl FixAction {
             payload: serde_json::json!(account_ids),
         }
     }
+
+    /// Creates a fix action that moves option expiries recorded against a
+    /// stock onto the contracts they refer to.
+    /// `timezone` is the one the check matched in, so the fix finds the same
+    /// expiry days.
+    pub fn match_option_expiry_contracts(
+        activity_ids: Vec<String>,
+        timezone: Option<&str>,
+    ) -> Self {
+        Self {
+            id: crate::health::fixes::MATCH_OPTION_EXPIRY_CONTRACTS_FIX.to_string(),
+            label: "Use Matched Contracts".to_string(),
+            payload: serde_json::json!({ "activityIds": activity_ids, "timezone": timezone }),
+        }
+    }
 }
 
 // =============================================================================
@@ -1228,6 +1243,11 @@ pub struct HealthStatus {
 
     /// True if the cached results are older than 5 minutes
     pub is_stale: bool,
+
+    /// Issues the user dismissed whose data has not changed since. They are
+    /// left out of `issues`, `issue_counts` and `overall_severity`.
+    #[serde(default)]
+    pub dismissed_issues: Vec<HealthIssue>,
 }
 
 impl HealthStatus {
@@ -1239,6 +1259,7 @@ impl HealthStatus {
             issues: Vec::new(),
             checked_at: Utc::now(),
             is_stale: false,
+            dismissed_issues: Vec::new(),
         }
     }
 
@@ -1260,6 +1281,7 @@ impl HealthStatus {
             issues,
             checked_at: Utc::now(),
             is_stale: false,
+            dismissed_issues: Vec::new(),
         }
     }
 

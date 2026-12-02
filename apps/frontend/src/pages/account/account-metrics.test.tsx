@@ -3,6 +3,10 @@ import { render, screen } from "@/test/render";
 import { describe, expect, it, vi } from "vitest";
 import AccountMetrics from "./account-metrics";
 
+vi.mock("@/hooks/use-return-method", () => ({
+  useReturnMethod: () => ({ returnView: "twr", setReturnView: vi.fn() }),
+}));
+
 vi.mock("@/pages/account/performance-grid", () => ({
   PerformanceGrid: () => <div>performance-grid</div>,
 }));
@@ -83,8 +87,7 @@ function createPerformance(overrides: Partial<PerformanceResult> = {}): Performa
   return {
     scope: { id: "account-1", currency: "USD" },
     period: { startDate: "2026-06-01", endDate: "2026-06-30" },
-    mode: "valueReturn",
-    returns: { valueReturn: null },
+    returns: { twr: {}, moneyWeighted: {}, returnOnCost: {} },
     attribution: {
       contributions: 0,
       distributions: 0,
@@ -101,16 +104,12 @@ function createPerformance(overrides: Partial<PerformanceResult> = {}): Performa
     basisStatus: "complete",
     summary: {
       amount: null,
-      percent: null,
-      method: "valueReturn",
       basis: "bookBasis",
       quality: "partial",
       amountStatus: "unavailable",
-      percentStatus: "unavailable",
       basisStatus: "complete",
       reasons: [],
     },
-    series: [],
     ...overrides,
   };
 }
@@ -155,6 +154,24 @@ describe("AccountMetrics", () => {
     expect(screen.getByText("CAD")).toBeInTheDocument();
     expect(screen.getByText("value:CAD:34")).toBeInTheDocument();
   });
+
+  it.each(["unavailable", "partialUnpriced"] as const)(
+    "withholds all-time return for a %s known subtotal",
+    (valueStatus) => {
+      render(
+        <AccountMetrics
+          valuation={createValuation({
+            totalValue: 20,
+            netContribution: 100,
+            valueStatus,
+          })}
+        />,
+      );
+      expect(screen.getByText("All-time Return")).toBeInTheDocument();
+      expect(screen.getAllByText("N/A").length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByText("gain-amount:-80")).not.toBeInTheDocument();
+    },
+  );
 
   it("does not show unrealized P&L when cost basis is incomplete", () => {
     render(
@@ -205,14 +222,12 @@ describe("AccountMetrics", () => {
           performanceEligibleValueBase: 150,
         })}
         performance={createPerformance({
+          returns: { twr: {}, moneyWeighted: {}, returnOnCost: { period: 0.5 } },
           summary: {
             amount: 50,
-            percent: 0.5,
-            method: "valueReturn",
             basis: "bookBasis",
             quality: "ok",
             amountStatus: "complete",
-            percentStatus: "complete",
             basisStatus: "complete",
             reasons: [],
           },

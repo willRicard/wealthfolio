@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   getAccounts: vi.fn(),
   settings: { timezone: "Asia/Shanghai" } as { timezone: string } | null,
   mobile: false,
+  nearScreen: false,
   dateRangeChange: undefined as undefined | ((range: { from?: Date; to?: Date }) => void),
 }));
 vi.mock("@/lib/settings-provider", () => ({
@@ -31,6 +32,20 @@ vi.mock("@/hooks/use-portfolios", () => ({
 }));
 vi.mock("@/hooks/use-platform", () => ({
   useIsMobileViewport: () => mocks.mobile,
+  useIsCompactTableViewport: () => mocks.mobile,
+  // A selected benchmark's badge reads the platform.
+  usePlatform: () => ({
+    platform: null,
+    isMobile: mocks.mobile,
+    isDesktop: !mocks.mobile,
+    isIOS: false,
+    isAndroid: false,
+    isMacOS: false,
+    isWindows: false,
+    isLinux: false,
+    isWeb: true,
+    isTauri: false,
+  }),
 }));
 vi.mock("./hooks/use-performance-data", () => ({
   useCalculatePerformanceHistory: mocks.performance,
@@ -80,6 +95,16 @@ vi.mock("@wealthfolio/ui", async (importOriginal) => {
   };
 });
 
+/** Reports an element as near the screen when the test says so. */
+class FakeIntersectionObserver {
+  constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe() {
+    if (mocks.nearScreen) this.callback([{ isIntersecting: true }]);
+  }
+  disconnect() {}
+}
+vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+
 const accounts = [
   { id: "a", name: "Brokerage", accountType: "SECURITIES", isActive: true },
   { id: "b", name: "Hidden TFSA", accountType: "SECURITIES", isActive: false },
@@ -102,13 +127,10 @@ const resultWithWarning = {
   name: ALL_PORTFOLIO_ITEM.name,
   scope: { id: ALL_PORTFOLIO_ITEM.id, currency: "USD" },
   period: { startDate: "2026-01-01", endDate: "2026-03-01" },
-  mode: "timeWeighted",
   returns: {
-    twr: 0.1,
-    annualizedTwr: 0.2,
-    irr: null,
-    annualizedIrr: null,
-    valueReturn: null,
+    twr: { period: 0.1, annualized: 0.2, series: [{ date: "2026-01-01", value: 0 }] },
+    moneyWeighted: {},
+    returnOnCost: {},
   },
   attribution: {
     contributions: 0,
@@ -127,7 +149,6 @@ const resultWithWarning = {
     warnings: [TWR_WARNING],
     notApplicableReasons: [],
   },
-  series: [{ date: "2026-01-01", value: 0 }],
 };
 
 const initialState = useAccountScopeStore.getState();
@@ -172,6 +193,7 @@ describe("PerformancePage shared scope", () => {
   beforeEach(() => {
     mocks.settings = { timezone: "Asia/Shanghai" };
     mocks.mobile = false;
+    mocks.nearScreen = false;
     localStorage.clear();
     useAccountScopeStore.setState(initialState, true);
     mocks.performance.mockReturnValue({
@@ -181,6 +203,350 @@ describe("PerformancePage shared scope", () => {
       errorMessages: [],
     });
     mocks.getAccounts.mockResolvedValue(accounts);
+  });
+
+  describe("monthly returns", () => {
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    /** What the monthly card asked for: it passes no benchmark scope, as the page does. */
+    const monthlyRequests = () =>
+      mocks.performance.mock.calls
+        .map(([request]) => request)
+        .filter((request) => !("benchmarkScope" in request));
+    const monthlyCard = async () => {
+      // The table's caption has the same text.
+      const title = await screen.findByText(enPerformance.monthly_returns, {
+        selector: "[data-slot=card-title]",
+      });
+      return title.closest<HTMLElement>("[data-slot=card]")!;
+    };
+
+    beforeEach(() => {
+      mocks.nearScreen = true;
+      mocks.performance.mockClear();
+    });
+
+    it("follow the account filter", async () => {
+      renderPage();
+      setScope({ type: "account", accountId: "a" });
+
+      expect(await monthlyCard()).toHaveTextContent("Brokerage · Full history · Time-weighted");
+      expect(monthlyRequests().at(-1)).toMatchObject({
+        selectedItems: [{ id: "a", type: "account" }],
+      });
+    });
+
+    it.each(["twr", "irr"])(
+      "keep the full history and time-weighted returns with the %s method, whatever the dates",
+      async (defaultReturnMetric) => {
+        mocks.settings = {
+          timezone: "Asia/Shanghai",
+          defaultReturnMetric,
+        } as unknown as typeof mocks.settings;
+        renderPage();
+        setScope({ type: "account", accountId: "a" });
+        await monthlyCard();
+
+        act(() =>
+          mocks.dateRangeChange?.({ from: new Date(2026, 0, 5), to: new Date(2026, 1, 5) }),
+        );
+
+        expect(await monthlyCard()).toHaveTextContent("Full history · Time-weighted");
+        expect(monthlyRequests().length).toBeGreaterThan(0);
+        for (const request of monthlyRequests()) expect(request.dateRange).toBeUndefined();
+        const pageRequest = mocks.performance.mock.calls
+          .map(([request]) => request)
+          .filter((request) => "benchmarkScope" in request)
+          .at(-1);
+        expect(pageRequest.dateRange.from).toEqual(new Date(2026, 0, 5));
+      },
+    );
+
+    const result = (id: string) => ({ ...resultWithWarning, id });
+    /** All Portfolio, then Brokerage, with neither chosen: `chart` is what the page loads. */
+    const compareTwo = (chart: () => object) => {
+      const monthly = {
+        ...resultWithWarning,
+        returns: {
+          ...resultWithWarning.returns,
+          twr: {
+            period: 0.2,
+            series: [
+              { date: "2023-12-31", value: 0 },
+              { date: "2024-12-31", value: 0.1 },
+              { date: "2025-12-31", value: 0.2 },
+            ],
+          },
+        },
+      };
+      mocks.performance.mockImplementation((request) => ({
+        hasErrors: false,
+        errorMessages: [],
+        queries: [],
+        ...("benchmarkScope" in request ? chart() : { data: [monthly], isLoading: false }),
+      }));
+      localStorage.setItem(
+        "performance:selectedItems",
+        JSON.stringify([
+          ALL_PORTFOLIO_ITEM,
+          {
+            id: "a",
+            type: "account",
+            name: "Brokerage",
+            accountScope: { type: "account", accountId: "a" },
+          },
+        ]),
+      );
+      renderPage();
+    };
+
+    it.each([
+      ["no result has loaded", []],
+      ["only the second item has loaded", [{ id: "a" }]],
+    ])("keep the item and the chosen year while %s", async (_, loaded) => {
+      const user = userEvent.setup();
+      let chart = { data: [result(ALL_PORTFOLIO_ITEM.id), result("a")], isLoading: false };
+      compareTwo(() => chart);
+      await user.click(within(await monthlyCard()).getByRole("button", { name: "2024" }));
+      const heading = (await monthlyCard()).querySelector("[data-slot=card-description]")!;
+      const name = heading.textContent;
+
+      chart = { data: loaded.map(({ id }) => result(id)), isLoading: true };
+      act(() => mocks.dateRangeChange?.({ from: new Date(2026, 0, 5), to: new Date(2026, 1, 5) }));
+
+      const card = within(await monthlyCard());
+      expect(card.getByRole("button", { name: "2024" })).toHaveAttribute("aria-pressed", "true");
+      expect(card.getByText(/Full history/)).toHaveTextContent(name!);
+    });
+
+    it("follow the highlighted item when the first one could not load", async () => {
+      compareTwo(() => ({ data: [result("a")], isLoading: false, hasErrors: true }));
+
+      expect(await monthlyCard()).toHaveTextContent("Brokerage · Full history · Time-weighted");
+    });
+
+    it("ask for nothing when a benchmark is selected", async () => {
+      localStorage.setItem(
+        "performance:selectedItems",
+        JSON.stringify([ALL_PORTFOLIO_ITEM, benchmark]),
+      );
+      localStorage.setItem("performance:selectedItemId", JSON.stringify("SPY"));
+      renderPage();
+
+      expect(await monthlyCard()).toHaveTextContent(enPerformance.monthly.select_account);
+      expect(monthlyRequests()).toEqual([]);
+    });
+  });
+
+  it("labels a selected benchmark by the method shown, with the other as its second figure", async () => {
+    // Money-weighted chosen: the benchmark replays the portfolio's deposits.
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem(
+      "performance:selectedItems",
+      JSON.stringify([ALL_PORTFOLIO_ITEM, benchmark]),
+    );
+    localStorage.setItem("performance:selectedItemId", JSON.stringify("SPY"));
+    const curve = [
+      { date: "2026-01-01", value: 0 },
+      { date: "2026-03-01", value: 0.02 },
+    ];
+    mocks.performance.mockReturnValue({
+      data: [
+        resultWithWarning,
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          returns: {
+            twr: { period: 0.05, series: curve },
+            moneyWeighted: { period: 0.02, series: curve },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(enPerformance.metric.benchmark_money_weighted_short),
+    ).toBeVisible();
+    expect(screen.getByText(enPerformance.metric.price_return)).toBeVisible();
+  });
+
+  it("shows a benchmark that replayed no deposits as its price return only", async () => {
+    // No scope to replay: both views are the price return.
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem("performance:selectedItems", JSON.stringify([benchmark]));
+    localStorage.setItem("performance:selectedItemId", JSON.stringify("SPY"));
+    const curve = [
+      { date: "2026-01-01", value: 0 },
+      { date: "2026-03-01", value: 0.05 },
+    ];
+    mocks.performance.mockReturnValue({
+      data: [
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          returns: {
+            twr: { period: 0.05, series: curve },
+            moneyWeighted: { period: 0.05, series: curve },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText(enPerformance.metric.price_return_short)).toBeVisible();
+    expect(screen.queryByText(enPerformance.metric.benchmark_money_weighted)).toBeNull();
+    expect(screen.queryByText(enPerformance.metric.benchmark_money_weighted_short)).toBeNull();
+  });
+
+  it("says why a benchmark could not replay the selected scope's deposits", async () => {
+    // Money-weighted chosen, but the portfolio has no money-weighted return
+    // to replay: the benchmark shows its price return and says why the
+    // figure with your deposits is missing.
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem(
+      "performance:selectedItems",
+      JSON.stringify([ALL_PORTFOLIO_ITEM, benchmark]),
+    );
+    localStorage.setItem("performance:selectedItemId", JSON.stringify("SPY"));
+    const curve = [
+      { date: "2026-01-01", value: 0 },
+      { date: "2026-03-01", value: 0.05 },
+    ];
+    mocks.performance.mockReturnValue({
+      data: [
+        resultWithWarning,
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          returns: {
+            twr: { period: 0.05, series: curve },
+            moneyWeighted: { unavailableReasonCode: "BENCHMARK_REPLAY_UNAVAILABLE" },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText(enPerformance.metric.price_return_short)).toBeVisible();
+    const note = screen.getByRole("button", {
+      name: `Calculation note for ${enPerformance.metric.benchmark_money_weighted}`,
+    });
+    await userEvent.click(note);
+    expect(
+      await screen.findByText(enPerformance.return_view.reason.benchmark_replay),
+    ).toBeInTheDocument();
+  });
+
+  it("lists the selected item as not plotted when only a benchmark has a line", async () => {
+    // A mixed portfolio over its full history has a return but no curve: the
+    // benchmark is still drawn, and the portfolio is named as not plotted
+    // rather than left out without a word.
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem(
+      "performance:selectedItems",
+      JSON.stringify([ALL_PORTFOLIO_ITEM, benchmark]),
+    );
+    localStorage.setItem("performance:selectedItemId", JSON.stringify(ALL_PORTFOLIO_ITEM.id));
+    const curve = [
+      { date: "2026-01-01", value: 0 },
+      { date: "2026-03-01", value: 0.05 },
+    ];
+    mocks.performance.mockReturnValue({
+      data: [
+        {
+          ...resultWithWarning,
+          returns: {
+            twr: { unavailableReasonCode: "MIXED_TWR_NOT_APPLICABLE" },
+            moneyWeighted: { unavailableReasonCode: "MIXED_MONEY_WEIGHTED_NOT_APPLICABLE" },
+            returnOnCost: { period: 0.2, series: [] },
+          },
+        },
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          returns: {
+            twr: { period: 0.05, series: curve },
+            moneyWeighted: { period: 0.05, series: curve },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        enPerformance.comparison_notice.not_plotted_count_one.replace("{{count}}", "1"),
+      ),
+    ).toBeVisible();
+    expect(screen.getAllByText(enPerformance.empty.no_curve).length).toBeGreaterThan(0);
+  });
+
+  it("asks benchmarks to replay deposits only when money-weighted is chosen", async () => {
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem(
+      "performance:selectedItems",
+      JSON.stringify([ALL_PORTFOLIO_ITEM, benchmark]),
+    );
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "twr",
+    } as unknown as typeof mocks.settings;
+    const first = renderPage();
+    await screen.findAllByText(ALL_PORTFOLIO_ITEM.name);
+    expect(mocks.performance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ benchmarkScope: undefined }),
+    );
+    first.unmount();
+
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    renderPage();
+    await screen.findAllByText(ALL_PORTFOLIO_ITEM.name);
+    expect(mocks.performance).toHaveBeenLastCalledWith(
+      expect.objectContaining({ benchmarkScope: expect.anything() }),
+    );
   });
 
   it("updates the default range when settings arrive after the initial render", async () => {
@@ -452,6 +818,173 @@ describe("PerformancePage shared scope", () => {
     expect(await screen.findByText(TWR_WARNING)).toBeInTheDocument();
   });
 
+  it("shows the dates the figures cover when the history starts inside the range", async () => {
+    const response = (formattedStartDate: string) => ({
+      data: [resultWithWarning],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+      displayDateRange: "Requested range",
+      formattedStartDate,
+    });
+    // The range asked for starts five years back; the history starts in 2026.
+    mocks.performance.mockReturnValue(response("2021-03-01"));
+    const { unmount } = renderPage();
+    expect(await screen.findByText(/^Jan 1 – Mar 1, 2026 · /)).toBeVisible();
+    expect(screen.queryByText(/Requested range/)).toBeNull();
+    unmount();
+
+    // History covering the whole range keeps the range's own label.
+    mocks.performance.mockReturnValue(response("2026-01-01"));
+    const { unmount: unmountFull } = renderPage();
+    expect(await screen.findByText(/^Requested range · /)).toBeVisible();
+    unmountFull();
+
+    // When income arrived before the first deposit, amounts.startDate opens later
+    // than period.startDate; the heading follows the measured start, while the
+    // attribution sheet keeps result.period (which covers the earlier income).
+    for (const mobile of [false, true]) {
+      mocks.mobile = mobile;
+      mocks.performance.mockReturnValue({
+        data: [
+          {
+            ...resultWithWarning,
+            amounts: { startDate: "2026-02-01", flows: "confirmed" },
+            summary: { amount: 1208.5, amountStatus: "complete", quality: "ok", reasons: [] },
+          },
+        ],
+        isLoading: false,
+        hasErrors: false,
+        errorMessages: [],
+        displayDateRange: "All Time",
+        formattedStartDate: undefined,
+      });
+      const { unmount: unmountSheet } = renderPage();
+      expect(await screen.findByText(/^Feb 1 – Mar 1, 2026 · /)).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: /Gain\s*\/\s*loss/i }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(/Jan 1 – Mar 1, 2026/)).toBeVisible();
+      expect(within(dialog).queryByText(/Feb 1 – Mar 1, 2026/)).toBeNull();
+      unmountSheet();
+    }
+
+    // Holdings and mixed scopes in All Time mode compute lifetime book-cost
+    // gains that can include appreciation before the first snapshot: keep "All Time".
+    for (const mode of [
+      { isHoldingsMode: true, basis: "bookBasis" as const },
+      { isMixedTrackingMode: true, basis: "mixed" as const },
+    ]) {
+      for (const mobile of [false, true]) {
+        mocks.mobile = mobile;
+        mocks.performance.mockReturnValue({
+          data: [
+            {
+              ...resultWithWarning,
+              ...mode,
+              summary: {
+                amount: 120,
+                basis: mode.basis,
+                amountStatus: "complete",
+                quality: "ok",
+                reasons: [],
+              },
+            },
+          ],
+          isLoading: false,
+          hasErrors: false,
+          errorMessages: [],
+          displayDateRange: "All Time",
+          formattedStartDate: undefined,
+        });
+        const { unmount: unmountBookCost } = renderPage();
+        expect(await screen.findByText(/^All Time · /)).toBeVisible();
+        await userEvent.click(screen.getByRole("button", { name: /Gain\s*\/\s*loss/i }));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText(/All Time/)).toBeVisible();
+        expect(within(dialog).queryByText(/Jan 1 – Mar 1, 2026/)).toBeNull();
+        unmountBookCost();
+      }
+    }
+    mocks.mobile = false;
+  });
+
+  it("names the replayed account on benchmarks when multiple accounts are compared in MWR mode", async () => {
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    const tfsa: TrackedItem = { id: "a", type: "account", name: "TFSA" };
+    const rrsp: TrackedItem = { id: "b", type: "account", name: "RRSP" };
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem("performance:selectedItems", JSON.stringify([tfsa, rrsp, benchmark]));
+    localStorage.setItem("performance:selectedItemId", JSON.stringify("b"));
+    const curve = [
+      { date: "2026-01-01", value: 0 },
+      { date: "2026-03-01", value: 0.05 },
+    ];
+    mocks.performance.mockReturnValue({
+      data: [
+        { ...resultWithWarning, id: "a", name: "TFSA" },
+        { ...resultWithWarning, id: "b", name: "RRSP" },
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          returns: {
+            twr: { period: 0.05, series: curve },
+            moneyWeighted: { period: 0.03, series: curve },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText("With RRSP deposits")).toBeVisible();
+  });
+
+  it("shows the annualized return tile for a full-year benchmark replay whose last quote falls on Friday", async () => {
+    mocks.settings = {
+      timezone: "Asia/Shanghai",
+      defaultReturnMetric: "irr",
+    } as unknown as typeof mocks.settings;
+    const tfsa: TrackedItem = { id: "a", type: "account", name: "TFSA" };
+    const benchmark: TrackedItem = { id: "SPY", type: "symbol", name: "SPY" };
+    localStorage.setItem("performance:selectedItems", JSON.stringify([tfsa, benchmark]));
+    localStorage.setItem("performance:selectedItemId", JSON.stringify("SPY"));
+    mocks.performance.mockReturnValue({
+      data: [
+        { ...resultWithWarning, id: "a", name: "TFSA" },
+        {
+          ...resultWithWarning,
+          id: "SPY",
+          type: "symbol",
+          name: "SPY",
+          scope: { id: "SPY", currency: "USD" },
+          // Trading quotes end Friday (364 days), while the replay ended Saturday (365 days).
+          period: { startDate: "2024-06-28", endDate: "2025-06-27" },
+          returns: {
+            twr: { period: 0.14, annualized: null },
+            moneyWeighted: { period: 0.12, annualized: 0.12 },
+            returnOnCost: {},
+          },
+        },
+      ],
+      isLoading: false,
+      hasErrors: false,
+      errorMessages: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText("Annualized")).toBeVisible();
+    expect(screen.getAllByText("+12.00%").length).toBeGreaterThanOrEqual(2);
+  });
+
   it.each([false, true])(
     "shows partial P&L and its cash-FX reason in the attribution panel (mobile=%s)",
     async (mobile) => {
@@ -470,8 +1003,6 @@ describe("PerformancePage shared scope", () => {
             summary: {
               amount: 25,
               amountStatus: "complete",
-              percent: 0.1,
-              percentStatus: "complete",
               quality: "partial",
               reasons: [warning],
             },
@@ -530,8 +1061,6 @@ describe("PerformancePage shared scope", () => {
           summary: {
             amount: 25,
             amountStatus: "complete",
-            percent: 0.1,
-            percentStatus: "complete",
             quality,
             reasons: [...warnings, ...reasons],
           },
@@ -584,9 +1113,13 @@ describe("PerformancePage shared scope", () => {
         data: [
           {
             ...resultWithWarning,
-            mode: "valueReturn",
+            // A mixed portfolio has neither method; its ROI stands in, labelled.
+            returns: {
+              twr: { unavailableReason: reasons[0] },
+              moneyWeighted: { unavailableReason: reasons[1] },
+              returnOnCost: { period: 0 },
+            },
             isMixedTrackingMode: true,
-            series: [],
             dataQuality: {
               status: "partial",
               warnings,
@@ -595,8 +1128,6 @@ describe("PerformancePage shared scope", () => {
             summary: {
               amount: 0,
               amountStatus: "complete",
-              percent: 0,
-              percentStatus: "complete",
               quality: "partial",
               reasons: [...warnings, ...reasons],
             },
@@ -627,7 +1158,7 @@ describe("PerformancePage shared scope", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "Close attribution" }));
       await userEvent.click(
         screen.getByRole("button", {
-          name: /calculation notes? for value(?: return)?$/i,
+          name: /calculation notes? for (?:ROI|return on investment \(ROI\))$/i,
         }),
       );
       expect(await screen.findByText(seriesWarning)).toBeVisible();
@@ -642,8 +1173,6 @@ describe("PerformancePage shared scope", () => {
           summary: {
             amount: null,
             amountStatus: "unavailable",
-            percent: null,
-            percentStatus: "unavailable",
             quality: "partial",
             reasons: [TWR_WARNING],
           },
@@ -802,7 +1331,7 @@ describe("PerformancePage built-in display labels", () => {
     const i18n = await language();
     const data = {
       ...resultWithWarning,
-      returns: { ...resultWithWarning.returns, irr: 0.08 },
+      returns: { ...resultWithWarning.returns, moneyWeighted: { period: 0.08 } },
     };
     const original = structuredClone(data);
     mocks.performance.mockReturnValue({
@@ -838,7 +1367,7 @@ describe("PerformancePage built-in display labels", () => {
 
   it.each([
     {
-      raw: "IRR unavailable for holdings-only scopes because transaction cash flows are not tracked.",
+      raw: "Money-weighted return unavailable for a holdings account because its deposits and withdrawals are not recorded.",
       known: true,
     },
     { raw: "MWR provider detail: keep this wording.", known: false },
@@ -846,6 +1375,7 @@ describe("PerformancePage built-in display labels", () => {
     const i18n = await language();
     const data = {
       ...resultWithWarning,
+      returns: { ...resultWithWarning.returns, moneyWeighted: { unavailableReason: raw } },
       dataQuality: {
         status: "partial",
         warnings: [],
