@@ -735,7 +735,7 @@ impl From<ActivityUpdate> for ActivityDB {
             fx_rate: domain.fx_rate.flatten().map(|d| d.to_string()),
 
             // Metadata
-            notes: domain.notes,
+            notes: domain.notes.flatten(),
             detailed_notes: domain.detailed_notes,
             metadata: domain.metadata,
 

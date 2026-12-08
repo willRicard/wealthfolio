@@ -535,7 +535,7 @@
     "form_archive_label": "Dieses Konto archivieren",
     "form_archive_hint": "— aus Portfolio entfernt, später wiederherstellbar",
     "mode_switch_title": "In Transaktionsmodus wechseln",
-    "mode_switch_description": "Der Wert Ihres Kontos und der Performance-Verlauf werden vollständig aus Transaktionen neu aufgebaut. Bestehende Bestands-Momentaufnahmen werden gelöscht.",
+    "mode_switch_description": "Der Wert Ihres Kontos und der Performance-Verlauf werden vollständig aus Transaktionen neu aufgebaut. Bestehende Bestands-Momentaufnahmen bleiben erhalten, werden aber nicht verwendet, solange das Konto Transaktionen verfolgt; beim Wechsel zurück zu Beständen werden sie wieder verwendet.",
     "mode_switch_checklist_title": "Stellen Sie sicher, dass Ihre Transaktionen vollständig sind",
     "mode_switch_checklist_recorded": "Alle Käufe, Verkäufe, Einzahlungen & Abhebungen sind erfasst",
     "mode_switch_checklist_accurate": "Daten, Mengen & Preise sind korrekt",
@@ -777,6 +777,8 @@
     "css_selector_placeholder": ".price-value, [data-field='last']",
     "css_selector_help": "Zielen Sie auf das Element mit dem Preis. Zahlen werden automatisch geparst.",
     "headers_auth": "Header & Authentifizierung (optional)",
+    "credential_header": "Wert für {{header}}",
+    "credential_header_help": "Speichere den API-Schlüssel oder den vollständigen Header-Wert (z. B. Bearer gefolgt vom Schlüssel). Teste die Quelle hier und aktiviere den Anbieter dann unter Marktdaten.",
     "headers_secret_help": "Stellen Sie geheimen Werten __SECRET__ voran, um sie zu verschlüsseln.",
     "map_response_fields": "Antwortfelder zuordnen",
     "map_hint_auto": "AUTO",
@@ -1466,6 +1468,10 @@
         "label": "Anlageklassifizierung — anwenden/schreiben",
         "description": "Geprüfte Klassifizierungsentwürfe anwenden. Erfordert die Vorschlags-Berechtigung."
       },
+      "market_data_configure": {
+        "label": "Eigene Kursquellen konfigurieren",
+        "description": "Öffentliche Marktdatenquellen erstellen, bearbeiten und testen. API-Schlüssel in Wealthfolio hinterlegen."
+      },
       "market_data_write": {
         "label": "Marktdaten — schreiben",
         "description": "Geprüfte Kurse speichern, den Kursverlauf eines Vermögenswerts aktualisieren oder ersetzen und ändern, wie er bewertet wird: Symbol, Börse, Kurswährung, Kursmodus oder Datenanbieter. Erfordert die Berechtigung Bestände & Wert (Lesen)."
@@ -1911,7 +1917,8 @@
       "events_onUpdateError": "Fehler bei Portfolioaktualisierungen überwachen",
       "events_onSyncStart": "Beginn der Marktdatensynchronisierung überwachen",
       "events_onSyncComplete": "Abschluss der Marktdatensynchronisierung überwachen",
-      "network_request": "Vermittelte Netzwerkanfragen senden"
+      "network_request": "Vermittelte Netzwerkanfragen senden",
+      "external-links_openExternal": "Seiten in Ihrem Browser öffnen"
     },
     "categories": {
       "accounts": {
@@ -1993,6 +2000,10 @@
       "network": {
         "name": "Netzwerkzugriff",
         "description": "Zugriff auf deklarierte externe HTTPS-Hosts über die Netzwerkvermittlung der Host-Anwendung"
+      },
+      "external-links": {
+        "name": "Externe Links",
+        "description": "Seiten in Ihrem Browser öffnen, nur auf genehmigten Netzwerk-Hosts"
       }
     }
   },

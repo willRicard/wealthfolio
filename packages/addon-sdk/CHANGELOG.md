@@ -8,6 +8,14 @@ and this project adheres to
 
 ### Added
 
+- `ctx.api.navigation.openExternal(url)` opens an HTTPS page in the user's
+  browser, since the sandbox blocks `window.open` and `target="_blank"`. It
+  needs the new `external-links` permission, and the host only opens absolute
+  `https:` URLs without credentials, on a `network` host the user approved
+  (exact hosts only; wildcard entries are ignored), never on a local host or an
+  IP address. Each call asks the user to confirm, showing the addon name and the
+  host, and calls made before the addon has finished loading or once it is
+  stopping are refused.
 - `PerformanceResult.amounts`: the amounts a return is built from (`startValue`,
   `moneyIn`, `moneyOut`, `gain`, `endValue`, and `capital` for an ROI), with
   `flows` saying whether the money in and out is `confirmed`, `inferred` or
