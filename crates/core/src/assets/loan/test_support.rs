@@ -7,6 +7,7 @@ use serde_json::Value;
 pub(super) fn withdrawal(metadata: Option<Value>) -> Activity {
     let now = chrono::Utc::now();
     Activity {
+        description: None,
         id: "act".into(),
         account_id: "chequing".into(),
         asset_id: None,
@@ -25,7 +26,6 @@ pub(super) fn withdrawal(metadata: Option<Value>) -> Activity {
         currency: "CAD".into(),
         fx_rate: None,
         notes: None,
-        detailed_notes: None,
         metadata,
         source_system: None,
         source_record_id: None,

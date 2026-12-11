@@ -210,6 +210,7 @@ mod tests {
 
     fn create_test_activity() -> Activity {
         Activity {
+            description: None,
             id: "test-1".to_string(),
             account_id: "account-1".to_string(),
             asset_id: Some("AAPL".to_string()),
@@ -228,7 +229,6 @@ mod tests {
             currency: "USD".to_string(),
             fx_rate: None,
             notes: None,
-            detailed_notes: None,
             metadata: None,
             source_system: None,
             source_record_id: None,

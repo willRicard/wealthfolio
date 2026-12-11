@@ -53,7 +53,7 @@ vi.mock("@/adapters", () => {
 });
 vi.mock("@/context/portfolio-sync-context", () => ({ usePortfolioSyncOptional: () => null }));
 vi.mock("@/hooks/use-platform", () => ({ useIsMobileViewport: () => false }));
-vi.mock("@/lib/asset-logo-registry", () => ({ assetLogoRegistry: { reset: vi.fn() } }));
+vi.mock("@/lib/entity-image-registry", () => ({ entityImageRegistry: { reset: vi.fn() } }));
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mocks.navigate,
   useLocation: () => ({ pathname: mocks.pathname }),
@@ -115,6 +115,19 @@ describe("day-advance recovery through the existing portfolio job", () => {
     expect(mocks.updatePortfolio).toHaveBeenCalledTimes(1);
     act(() => client.setQueryData([QueryKeys.HOLDINGS, "all"], dayAdvance));
     expect(mocks.updatePortfolio).toHaveBeenCalledTimes(2);
+  });
+
+  it("requests an update when realized sales wait on a day advance", async () => {
+    const { client } = await setup();
+    act(() =>
+      client.setQueryData([QueryKeys.REALIZED_SALES, { type: "all" }], {
+        currency: "USD",
+        sales: [],
+        holdingsAccountCount: 0,
+        incompleteAccounts: dayAdvance.incompleteAccounts,
+      }),
+    );
+    expect(mocks.updatePortfolio).toHaveBeenCalledTimes(1);
   });
 
   it("leaves unchanged, ordinary pending, unavailable, and unrelated reads alone", async () => {

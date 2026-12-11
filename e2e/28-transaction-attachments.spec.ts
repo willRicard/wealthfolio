@@ -9,7 +9,7 @@ const pdfReceipt = fileURLToPath(
   new URL("./fixtures/transaction-attachments/receipt.pdf", import.meta.url),
 );
 
-test("Spending saves detailed notes and displays attachment thumbnails", async ({
+test("Spending saves receipt notes and displays attachment thumbnails", async ({
   page,
 }, testInfo) => {
   test.setTimeout(180000);
@@ -36,7 +36,7 @@ test("Spending saves detailed notes and displays attachment thumbnails", async (
       activityDate: new Date().toISOString(),
       amount: 42,
       currency: "USD",
-      comment: "Receipt test payee",
+      description: "Receipt test payee",
     },
   });
   expect(activityResponse.ok()).toBe(true);
@@ -48,8 +48,8 @@ test("Spending saves detailed notes and displays attachment thumbnails", async (
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Edit Transaction" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByLabel("Detailed notes")).toBeEnabled();
-  await panel.getByLabel("Detailed notes").fill("Line items and receipt details");
+  await expect(panel.getByLabel("Notes")).toBeEnabled();
+  await panel.getByLabel("Notes").fill("Line items and receipt details");
   const uploads: string[] = [];
   const reads: string[] = [];
   page.context().on("request", (request) => {
@@ -61,9 +61,11 @@ test("Spending saves detailed notes and displays attachment thumbnails", async (
   await expect.poll(() => uploads.length, { timeout: 30000 }).toBe(2);
   await panel.getByRole("button", { name: "Update", exact: true }).click();
   await expect(panel).not.toBeVisible({ timeout: 30000 });
+  await gotoAppPath(page, "/activities?tab=spending&dir=rtl");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await row.getByRole("button", { name: "Row actions" }).click();
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await expect(panel.getByLabel("Detailed notes")).toHaveValue("Line items and receipt details");
+  await expect(panel.getByLabel("Notes")).toHaveValue("Line items and receipt details");
   const previews = panel.locator("[data-testid='attachment-thumbnail'] img");
   await expect(previews).toHaveCount(2);
   for (const image of await previews.all()) {
@@ -96,11 +98,11 @@ test("Spending saves detailed notes and displays attachment thumbnails", async (
   });
   const storedActivity = (
     (await storedActivityResponse.json()) as {
-      data: { comment: string; detailedNotes: string }[];
+      data: { comment: string; description: string }[];
     }
   ).data[0];
-  expect(storedActivity.comment).toBe("Receipt test payee");
-  expect(storedActivity.detailedNotes).toBe("Line items and receipt details");
+  expect(storedActivity.description).toBe("Receipt test payee");
+  expect(storedActivity.comment).toBe("Line items and receipt details");
 
   const storedOrder = async () =>
     (

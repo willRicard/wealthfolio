@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { activityTexts } from "@/lib/activity-utils";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
@@ -16,6 +17,7 @@ import {
   getEffectiveCashActivityType,
   isCashActivityIncome,
 } from "../lib/constants";
+import { hasPayee, secondaryTexts } from "../lib/transactions-helpers";
 import { CategoryBadge, ReviewPill, type CategoryMetaMap } from "./category-chips";
 
 const SPENDING_TAXONOMY = "spending_categories";
@@ -26,14 +28,17 @@ export function RecentActivityCard({
   categoriesMeta,
   monthRequest,
   baseCurrency,
-  uncategorizedCount = 0,
+  toReviewCount = 0,
+  toReviewHref,
 }: {
   activities: CashActivity[];
   accountTypeById?: Map<string, string>;
   categoriesMeta: CategoryMetaMap;
   monthRequest: CashActivityFilter;
   baseCurrency: string;
-  uncategorizedCount?: number;
+  toReviewCount?: number;
+  /** The transactions `toReviewCount` counts. */
+  toReviewHref?: string;
 }) {
   const formatting = useDateFormatting();
   const { timezone } = useLocalizationSettings();
@@ -149,15 +154,11 @@ export function RecentActivityCard({
       action={
         <div className="flex items-center gap-2">
           <Link
-            to={
-              uncategorizedCount > 0
-                ? "/activities?tab=spending&status=uncategorized"
-                : "/activities?tab=spending"
-            }
+            to={toReviewCount > 0 && toReviewHref ? toReviewHref : "/activities?tab=spending"}
             className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
           >
-            {uncategorizedCount > 0
-              ? t("spending:dashboard.viewAllToTag", { count: uncategorizedCount })
+            {toReviewCount > 0
+              ? t("spending:dashboard.reviewCount", { count: toReviewCount })
               : t("spending:dashboard.viewAll")}
           </Link>
           <Button
@@ -195,7 +196,11 @@ export function RecentActivityCard({
               {dayLabel(dateKey)}
             </div>
             {items.map((a) => {
-              const payee = (a.notes ?? "").trim();
+              const texts = activityTexts(a.description, a.notes);
+              const payee = hasPayee(a) ? a.payee : null;
+              const text = texts.description ?? texts.note ?? "";
+              const title = payee?.name ?? text;
+              const secondary = secondaryTexts(a, payee);
               const spendingAmount = getActivitySpendingAmount(
                 a,
                 accountTypeById?.get(a.accountId),
@@ -225,24 +230,34 @@ export function RecentActivityCard({
                   render={
                     <Link
                       to={
-                        needsReview && !payee
-                          ? "/activities?tab=spending&status=uncategorized"
-                          : payee
-                            ? `/activities?tab=spending&q=${encodeURIComponent(payee)}`
-                            : "/activities?tab=spending"
+                        payee
+                          ? `/activities?tab=spending&payees=${encodeURIComponent(payee.id)}`
+                          : text
+                            ? `/activities?tab=spending&q=${encodeURIComponent(text)}`
+                            : needsReview
+                              ? "/activities?tab=spending&status=uncategorized"
+                              : "/activities?tab=spending"
                       }
                     />
                   }
                   className="-mx-2 flex-nowrap border-0 px-2 py-1.5"
                 >
                   <ItemContent className="min-w-0">
-                    <ItemTitle className="text-foreground/90 block w-full truncate text-xs font-medium">
-                      {payee || (
+                    <ItemTitle
+                      dir="auto"
+                      className="text-foreground/90 block w-full truncate text-xs font-medium rtl:text-right"
+                    >
+                      {title || (
                         <span className="text-muted-foreground italic">
                           {t("spending:dashboard.noPayee")}
                         </span>
                       )}
                     </ItemTitle>
+                    {secondary && (
+                      <span dir="auto" className="text-muted-foreground text-2xs block truncate">
+                        {secondary}
+                      </span>
+                    )}
                   </ItemContent>
                   <ItemActions className="shrink-0 gap-2.5">
                     {badges.length > 0 ? (

@@ -30,7 +30,7 @@ import {
   REVIEW_ACCOUNTS_URL,
 } from "@/features/wealthfolio-connect/lib/account-review";
 import { useIsMobileViewport } from "@/hooks/use-platform";
-import { assetLogoRegistry } from "@/lib/asset-logo-registry";
+import { entityImageRegistry } from "@/lib/entity-image-registry";
 import { QueryKeys } from "@/lib/query-keys";
 import {
   invalidateAfterAssetClassificationsChanged,
@@ -266,7 +266,7 @@ const useGlobalEventListener = () => {
     };
 
     const handleDatabaseRestored = () => {
-      assetLogoRegistry.reset();
+      entityImageRegistry.reset();
       queryClientRef.current.invalidateQueries();
       toast.success(translationRef.current("common:globalEvents.databaseRestored"), {
         description: translationRef.current("common:globalEvents.databaseRestoredDescription"),
@@ -544,7 +544,12 @@ const useGlobalEventListener = () => {
       const unsubscribeQueries = queryClientRef.current.getQueryCache().subscribe((event) => {
         if (event.type !== "updated" || event.action.type !== "success") return;
         const key = event.query.queryKey[0];
-        if (key !== QueryKeys.HOLDINGS && key !== QueryKeys.ASSET_HOLDINGS) return;
+        if (
+          key !== QueryKeys.HOLDINGS &&
+          key !== QueryKeys.ASSET_HOLDINGS &&
+          key !== QueryKeys.REALIZED_SALES
+        )
+          return;
         const data = event.query.state.data;
         if (!data || typeof data !== "object" || !("incompleteAccounts" in data)) return;
         const accounts = data.incompleteAccounts;

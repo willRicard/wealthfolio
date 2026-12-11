@@ -120,8 +120,8 @@ See [the operator backup guide](../../docs/self-host/backups.md) for safe passwo
 input, container commands, cross-platform transfers and failed-startup recovery.
 
 Spending transaction documents
-- Detailed notes are stored in `spending_transaction_notes`, separately from the
-  regular memo/payee and activity metadata. The limit is 20,000 characters.
+- Receipt details use the activity’s Notes field. Description holds the
+  statement text. The upgrade moves existing detailed notes into Notes.
 - Web transactions accept JPEG, PNG, WebP and PDF attachments, up to 20 MiB per
   file and 10 files per transaction. The server validates content and generates
   a PNG thumbnail bounded to 480 × 480 pixels. Images also have decoding limits
@@ -143,7 +143,7 @@ Spending transaction documents
   [PDFium binaries](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium/7881)
   beside the server executable or in the system library search path
   (`libpdfium.so`, `libpdfium.dylib`, or `pdfium.dll`). PDF uploads fail explicitly if the library is unavailable;
-  image uploads and detailed notes remain usable. Updating the PDFium ABI
+  image uploads and activity notes remain usable. Updating the PDFium ABI
   requires updating the crate feature, Docker artifact version, and checksums.
 - This feature does not transmit notes or files to external providers and does
   not add document entities to device sync. Attachment bytes are outside SQLite;
@@ -154,7 +154,7 @@ Spending transaction documents
 
 Architecture impact
 - Reuses activity lookup, profile admission, the Spending account settings, and
-  the SQLite write actor. Detailed notes are part of the regular activity
+  the SQLite write actor. Activity notes are part of the regular activity
   create/update pipeline. Attachment rendering runs in a bounded blocking task
   during upload, and introduces no worker, provider requests, retries, or sync
   traffic.

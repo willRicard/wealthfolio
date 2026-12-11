@@ -228,6 +228,7 @@ mod tests {
         group: Option<&str>,
     ) -> Activity {
         Activity {
+            description: None,
             id: id.into(),
             account_id: account.into(),
             asset_id: Some(asset.into()),
@@ -246,7 +247,6 @@ mod tests {
             currency: "USD".into(),
             fx_rate: None,
             notes: None,
-            detailed_notes: None,
             metadata: None,
             source_system: None,
             source_record_id: None,

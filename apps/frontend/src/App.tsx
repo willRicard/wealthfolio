@@ -3,12 +3,14 @@ import { ProfileShell } from "@/features/profiles/profile-shell";
 import { NativeDatabaseGate } from "@/features/database-recovery/native-database-gate";
 import { isWeb } from "@/adapters";
 import { AddonExternalUrlConfirmDialog } from "@/addons/addon-external-url-confirm-dialog";
+import { AddonRedirectListener } from "@/addons/addon-redirect-listener";
 import { AddonRuntimeLoader } from "@/addons/addon-runtime-loader";
 import { setAddonQueryClient } from "@/addons/addons-runtime-context";
-import { AssetLogoRegistrySync } from "@/components/asset-logo-registry-sync";
+import { EntityImageRegistrySync } from "@/components/entity-image-registry-sync";
 import { Toaster } from "@/components/sonner";
 import { AuthGate, AuthProvider } from "@/context/auth-context";
 import { EventDialogProvider } from "@/features/spending/components/event-dialog-provider";
+import { SuggestedPayeeRulesProvider } from "@/features/spending/components/suggested-payee-rules";
 import { WealthfolioConnectProvider } from "@/features/wealthfolio-connect";
 import { useAndroidSystemBars } from "@/hooks/use-android-system-bars";
 import { AppDirectionProvider } from "@/i18n/direction";
@@ -51,10 +53,13 @@ function App() {
             <Toaster mobileOffset={{ top: "68px" }} closeButton expand={false} />
             <AddonRuntimeLoader />
             <AddonExternalUrlConfirmDialog />
+            <AddonRedirectListener />
             <ActivitySplitReviewProvider>
               <EventDialogProvider>
-                <AssetLogoRegistrySync />
-                <AppRoutes />
+                <SuggestedPayeeRulesProvider>
+                  <EntityImageRegistrySync />
+                  <AppRoutes />
+                </SuggestedPayeeRulesProvider>
               </EventDialogProvider>
             </ActivitySplitReviewProvider>
           </TooltipProvider>

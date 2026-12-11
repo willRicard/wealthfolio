@@ -731,6 +731,7 @@ mod tests {
 
     fn activity(activity_type: &str) -> Activity {
         Activity {
+            description: None,
             id: "activity-1".to_string(),
             account_id: "account-1".to_string(),
             asset_id: None,
@@ -749,7 +750,6 @@ mod tests {
             currency: "USD".to_string(),
             fx_rate: None,
             notes: None,
-            detailed_notes: None,
             metadata: None,
             source_system: None,
             source_record_id: None,

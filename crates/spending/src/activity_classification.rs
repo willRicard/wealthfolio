@@ -340,6 +340,7 @@ mod tests {
         source_group_id: Option<&str>,
     ) -> Activity {
         Activity {
+            description: None,
             id: "activity-1".to_string(),
             account_id: "account-1".to_string(),
             asset_id: None,
@@ -358,7 +359,6 @@ mod tests {
             currency: "USD".to_string(),
             fx_rate: None,
             notes: None,
-            detailed_notes: None,
             metadata: None::<Value>,
             source_system: None,
             source_record_id: None,

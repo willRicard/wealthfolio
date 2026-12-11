@@ -120,7 +120,7 @@ async fn upload(app: &Router, filename: &str, content_type: &str, data: &[u8]) -
 }
 
 #[tokio::test]
-async fn detailed_notes_are_saved_with_the_transaction() {
+async fn description_and_notes_are_saved_with_the_transaction() {
     let (_dir, state, app) = setup().await;
     let before = state
         .activity_service
@@ -137,8 +137,8 @@ async fn detailed_notes_are_saved_with_the_transaction() {
             "activityDate":"2026-10-09T00:00:00Z",
             "amount":42,
             "currency":"USD",
-            "comment":"Regular payee",
-            "detailedNotes":"Receipt details\nSecond line"
+            "description":"Regular payee",
+            "comment":"Receipt details\nSecond line"
         })
         .to_string()
         .into_bytes(),
@@ -150,33 +150,9 @@ async fn detailed_notes_are_saved_with_the_transaction() {
         .activity_service
         .get_activity("transaction-1")
         .unwrap();
-    assert_eq!(before.notes, after.notes);
+    assert_eq!(after.description.as_deref(), Some("Regular payee"));
     assert_eq!(before.metadata, after.metadata);
-    assert_eq!(
-        after.detailed_notes.as_deref(),
-        Some("Receipt details\nSecond line")
-    );
-
-    let oversized = request(
-        &app,
-        "PUT",
-        "/api/v1/activities",
-        json!({
-            "id":"transaction-1",
-            "accountId":"cash",
-            "activityType":"WITHDRAWAL",
-            "activityDate":"2026-10-09T00:00:00Z",
-            "amount":42,
-            "currency":"USD",
-            "comment":"Regular payee",
-            "detailedNotes":"x".repeat(20001)
-        })
-        .to_string()
-        .into_bytes(),
-        "application/json",
-    )
-    .await;
-    assert_eq!(oversized.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(after.notes.as_deref(), Some("Receipt details\nSecond line"));
 }
 
 #[tokio::test]
