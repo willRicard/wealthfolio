@@ -363,16 +363,16 @@ mod tests {
     #[test]
     fn a_name_is_cleaned_from_the_bank_text() {
         for (text, name) in [
-            ("STARBUCKS STORE 04287", Some("Starbucks")),
-            ("STARBUCKS 1123 TORONTO ON", Some("Starbucks")),
+            ("STARBUCKS STORE 04287", Some("スターバックス")),
+            ("STARBUCKS 1123 TORONTO ON", Some("スターバックス")),
             ("AMAZON.COM*A1B2C3", Some("Amazon")),
             ("POS PURCHASE JOES CAFE #12 TORONTO ON", Some("Joes Cafe")),
             ("COBS BREAD", Some("Cobs Bread")),
             ("Café Nero 0045", Some("Café Nero")),
-            ("MICROSOFT 365 MSBILL.INFO", Some("Microsoft 365")),
-            ("DISNEY+ 8885", Some("Disney+")),
-            ("PAYMENT MICROSOFT 365", Some("Microsoft 365")),
-            ("POS GOOGLE *SPOTIFY", Some("Spotify")),
+            ("MICROSOFT 365 MSBILL.INFO", Some("マイクロソフト365")),
+            ("DISNEY+ 8885", Some("ディズニープラス")),
+            ("PAYMENT MICROSOFT 365", Some("マイクロソフト365")),
+            ("POS GOOGLE *SPOTIFY", Some("スポティファイ")),
             ("POS SQ *MORNING OWL", Some("Morning Owl")),
             ("ATM WITHDRAWAL ١٢٣٤", None),
             ("ＳＨＯＰ １２３", Some("Ｓｈｏｐ")),
@@ -384,17 +384,25 @@ mod tests {
     }
 
     #[test]
-    fn a_brand_is_named_as_banks_write_it() {
+    fn a_brand_uses_its_catalog_display_name() {
         for (text, name) in [
             ("AMZN MKTP US*2K4AB1", "Amazon"),
-            ("WM SUPERCENTER #1234 AUSTIN TX", "Walmart"),
-            ("WAL-MART #0512", "Walmart"),
+            ("アマゾン 0042", "Amazon"),
+            ("ペイペイ 0042", "PayPay"),
+            ("SMBC 0042", "三井住友銀行"),
+            ("SMBC OLIVE 0042", "SMBC Olive"),
+            ("JAPAN POST BANK 0042", "ゆうちょ銀行"),
+            ("RAKUTEN BANK 0042", "楽天銀行"),
+            ("TOKYU LEASE 0042", "東急住宅リース"),
+            ("東急住宅リース 0042", "東急住宅リース"),
+            ("WM SUPERCENTER #1234 AUSTIN TX", "ウォルマート"),
+            ("WAL-MART #0512", "ウォルマート"),
             ("TESCO STORES 6521", "Tesco"),
-            ("APPLE.COM/BILL ICLOUD", "Apple"),
-            ("ITUNES.COM/BILL 866-712-7753", "Apple"),
+            ("APPLE.COM/BILL ICLOUD", "アップル"),
+            ("ITUNES.COM/BILL 866-712-7753", "アップル"),
             ("SOUTHWES 5262345678", "Southwest Airlines"),
-            ("MICROSOFT*XBOX", "Xbox"),
-            ("DELTA AIR LINES 0062", "Delta Air Lines"),
+            ("MICROSOFT*XBOX", "エックスボックス"),
+            ("DELTA AIR LINES 0062", "デルタ航空"),
             // A word that also leads other payees' text is no brand alone.
             ("ROGERS CENTRE CONCESSIONS", "Rogers Centre Concessions"),
             ("ROGERS WIRELESS 0412", "Rogers Wireless"),
@@ -482,11 +490,11 @@ mod tests {
     fn an_aggregator_is_named_by_its_merchant_or_not_at_all() {
         for (text, name) in [
             ("SQ *MORNING OWL TORONTO #5523", Some("Morning Owl Toronto")),
-            ("PAYPAL *SPOTIFY 4029357733", Some("Spotify")),
+            ("PAYPAL *SPOTIFY 4029357733", Some("スポティファイ")),
             ("GOOGLE *YouTube", Some("Youtube")),
             ("GOOGLE  *YOUTUBE", Some("Youtube")),
             ("GOOGLE\t*YOUTUBE", Some("Youtube")),
-            ("PAYPAL \t *SPOTIFY", Some("Spotify")),
+            ("PAYPAL \t *SPOTIFY", Some("スポティファイ")),
             ("PAYPAL *", None),
             ("PAYPAL *12345", None),
             ("PAYPAL TRANSFER", None),
@@ -500,7 +508,7 @@ mod tests {
             ("PY SCHOOL DISTRICT", Some("School District")),
             ("FS *GAMEXSTORE 855-555-0100", Some("Gamexstore")),
             // A service's name does only before a `*`, so this is Google's.
-            ("GOOGLE CLOUD", Some("Google")),
+            ("GOOGLE CLOUD", Some("グーグル")),
         ] {
             assert_eq!(suggested_payee_name(text).as_deref(), name, "{text:?}");
         }
@@ -528,7 +536,8 @@ mod tests {
             ("BIGBOXCOM#123 ANYTOWN MN", Some("Bigboxcom")),
             // A number glued to a city is cut from it.
             ("EXAMPLE AIR 0123456789SEATTLE WA", Some("Example Air")),
-            ("7-ELEVEN 0042", Some("7-eleven")),
+            ("7-ELEVEN 0042", Some("セブン-イレブン")),
+            ("セブン 0042", Some("セブン-イレブン")),
             ("HARBOR GRILL #0123", Some("Harbor Grill")),
             ("SPRINGFIELD IL", Some("Springfield")),
             // A cash machine's place names no payee.
@@ -589,7 +598,7 @@ mod tests {
         for (text, name) in [
             ("ONLINE BILL PAYMENT HYDRO", "Hydro"),
             ("ONLINE BILL PAYMENT TELCO", "Telco"),
-            ("PAYMENT NETFLIX.COM", "Netflix"),
+            ("PAYMENT NETFLIX.COM", "ネットフリックス"),
             // A reference before the name is skipped, as a store number is.
             ("INTERAC E-TRANSFER 123456 ROSS SMITH", "Ross Smith"),
             ("TRANSFERRED TO ROSS SMITH", "Ross Smith"),

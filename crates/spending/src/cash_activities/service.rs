@@ -3837,11 +3837,11 @@ mod tests {
     async fn payee_suggestions_group_rows_without_a_payee_by_their_name() {
         let payees = Arc::new(crate::payees::testing::MemoryPayees::default());
         payees.add_payee("Acme Payroll");
-        payees.add_payee("Starbucks");
+        payees.add_payee("スターバックス");
         payees.set_link("cleared", None, None, "manual");
         payees.set_link("deleted", Some("gone"), None, "import");
         payees.set_link("imported", None, Some("STARBUCKS #77"), "import");
-        payees.set_link("has-one", Some("Starbucks"), None, "import");
+        payees.set_link("has-one", Some("スターバックス"), None, "import");
         let (service, _) = with_payees(
             vec![
                 described("s1", "WITHDRAWAL", 5, Some("STARBUCKS STORE 04287")),
@@ -3879,7 +3879,13 @@ mod tests {
         assert_eq!(
             found,
             [
-                ("starbucks", "Starbucks", 3, 15.0, Some("Starbucks")),
+                (
+                    "スターバックス",
+                    "スターバックス",
+                    3,
+                    15.0,
+                    Some("スターバックス")
+                ),
                 ("morning owl", "Morning Owl", 2, 10.0, None),
             ]
         );
@@ -3896,7 +3902,7 @@ mod tests {
         covered.sort();
         assert_eq!(covered, ["imported", "s1", "s2"]);
         assert!(payees.writes.load(std::sync::atomic::Ordering::SeqCst) == 0);
-        assert_eq!(payee_names(&payees), ["Acme Payroll", "Starbucks"]);
+        assert_eq!(payee_names(&payees), ["Acme Payroll", "スターバックス"]);
     }
 
     /// A cleared payee is put back with the source its row had, which must be
@@ -4020,15 +4026,15 @@ mod tests {
 
         let invalid = service
             .accept_payee_suggestions(vec![
-                accept("starbucks", "Starbucks"),
+                accept("スターバックス", "Starbucks"),
                 accept("acme payroll", " "),
             ])
             .await;
         assert!(invalid.is_err());
         let twice = service
             .accept_payee_suggestions(vec![
-                accept("starbucks", "Starbucks"),
-                accept("starbucks", "Starbucks Coffee"),
+                accept("スターバックス", "Starbucks"),
+                accept("スターバックス", "Starbucks Coffee"),
             ])
             .await;
         assert!(twice.is_err());
@@ -4039,7 +4045,7 @@ mod tests {
 
         let mut applied = service
             .accept_payee_suggestions(vec![
-                accept("starbucks", "Starbucks"),
+                accept("スターバックス", "Starbucks"),
                 accept("morning owl", "Morning Owl Café"),
                 accept("acme payroll", "Acme Payroll"),
                 accept("no-such-group", "Nobody"),
