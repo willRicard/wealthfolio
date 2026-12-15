@@ -130,12 +130,10 @@ export function buildHeadline(input: BuildHeadlineInput): HeadlineModel {
     return { metaLabel, fragments: lead, summary };
   }
 
+  // A rise is driven by something that rose, a drop by something that fell.
   const top = significantMovers.find((m) => Math.sign(m.delta) === Math.sign(netDelta));
-  if (!top) {
-    return { metaLabel, fragments: lead, summary };
-  }
   // Concentration gate: if no row owns enough of the movement, don't claim a driver.
-  if ((top.shareOfMovement ?? 0) < MIN_DRIVER_CONCENTRATION) {
+  if (!top || (top.shareOfMovement ?? 0) < MIN_DRIVER_CONCENTRATION) {
     return {
       metaLabel,
       fragments: [

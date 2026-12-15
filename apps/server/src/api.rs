@@ -30,6 +30,7 @@ use wealthfolio_http::timeouts::request_timeout;
 mod accounts;
 mod activities;
 mod addon_network;
+mod addon_redirects;
 mod addons;
 mod agent_access;
 mod ai_chat;
@@ -214,6 +215,7 @@ fn app_router_with_profiles(
         .merge(institutions::router())
         .merge(secrets::router())
         .merge(addon_network::router())
+        .merge(addon_redirects::router())
         .merge(limits::router())
         .merge(addons::router())
         .merge(taxonomies::router())
@@ -260,6 +262,7 @@ fn app_router_with_profiles(
         .merge(crate::profiles::router(profiles.clone()))
         .merge(passkeys::router(auth_state.clone()))
         .merge(totp::router(auth_state.clone()))
+        .merge(addon_redirects::callback_router(profiles.clone()))
         .layer(middleware::from_fn_with_state(
             auth_state.auth.clone(),
             auth::require_backup_session,

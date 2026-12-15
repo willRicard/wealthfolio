@@ -9319,15 +9319,17 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-agent-tools"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "hex",
  "log",
  "rust_decimal",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
@@ -9338,7 +9340,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-ai"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9370,7 +9372,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-app"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "android-native-keyring-store",
  "anyhow",
@@ -9422,7 +9424,6 @@ dependencies = [
  "wealthfolio-procurement",
  "wealthfolio-spending",
  "wealthfolio-storage-sqlite",
- "webkit2gtk",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",
  "zbus 5.19.0",
@@ -9432,7 +9433,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-connect"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -9452,7 +9453,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-core"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -9501,7 +9502,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-device-sync"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -9527,7 +9528,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-files"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9545,7 +9546,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-http"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "rcgen",
  "reqwest 0.13.5",
@@ -9558,7 +9559,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-market-data"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -9581,7 +9582,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-mcp"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -9606,7 +9607,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-portfolio-engine"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -9622,7 +9623,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-procurement"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9641,7 +9642,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-server"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -9702,7 +9703,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-spending"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -9723,7 +9724,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-statement-import"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "chrono",
  "regex",
@@ -9733,7 +9734,7 @@ dependencies = [
 
 [[package]]
 name = "wealthfolio-storage-sqlite"
-version = "3.13.1"
+version = "3.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
