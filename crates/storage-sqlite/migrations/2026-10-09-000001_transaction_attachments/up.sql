@@ -1,5 +1,3 @@
-ALTER TABLE activities ADD COLUMN detailed_notes TEXT CHECK(detailed_notes IS NULL OR length(detailed_notes) <= 20000);
-
 CREATE TABLE spending_transaction_attachments (
     id TEXT PRIMARY KEY NOT NULL,
     activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,

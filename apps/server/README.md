@@ -121,7 +121,7 @@ input, container commands, cross-platform transfers and failed-startup recovery.
 
 Spending transaction documents
 - Receipt details use the activity’s Notes field. Description holds the
-  statement text. The upgrade moves existing detailed notes into Notes.
+  statement text.
 - Web transactions accept JPEG, PNG, WebP and PDF attachments, up to 20 MiB per
   file and 10 files per transaction. The server validates content and generates
   a PNG thumbnail bounded to 480 × 480 pixels. Images also have decoding limits
