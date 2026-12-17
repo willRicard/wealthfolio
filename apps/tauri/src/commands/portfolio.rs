@@ -30,8 +30,8 @@ use wealthfolio_core::{
         performance_account_ids_from_map, performance_account_tracking_modes_from_map,
         performance_account_types_from_map, performance_tracking_composition,
         sync_performance_summary_quality, unique_account_ids, DataQualityStatus, PerformanceResult,
-        PerformanceSummaryBatchScope, PerformanceSummaryProfile, SimplePerformanceMetrics,
-        PERFORMANCE_SUMMARY_BATCH_PARALLELISM,
+        PerformanceSummaryBatchScope, PerformanceSummaryProfile, ReportingCurrency,
+        SimplePerformanceMetrics, PERFORMANCE_SUMMARY_BATCH_PARALLELISM,
     },
     portfolio::snapshot::{
         check_holdings_import as validate_holdings_import, holdings_import_data_source,
@@ -692,6 +692,7 @@ pub async fn calculate_accounts_simple_performance(
 /// return performance metrics for the item and also the cumulative performance metrics for all days.
 /// tracking_mode: Optional tracking mode for the account ("HOLDINGS" or "TRANSACTIONS")
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn calculate_performance_history(
     state: ProfileAccess,
     item_type: String,
@@ -699,6 +700,7 @@ pub async fn calculate_performance_history(
     start_date: Option<String>,
     end_date: Option<String>,
     tracking_mode: Option<String>,
+    reporting_currency: Option<ReportingCurrency>,
     filter: Option<AccountScopeInput>,
 ) -> Result<PerformanceResult, String> {
     let context = state.context()?;
@@ -815,6 +817,13 @@ pub async fn calculate_performance_history(
                     end_date_opt,
                 ));
             }
+            if reporting_currency == Some(ReportingCurrency::Account) {
+                return context
+                    .performance_service()
+                    .account_performance(&account, start_date_opt, end_date_opt, None)
+                    .await
+                    .map_err(|e| e.public_error().error_code);
+            }
             (Some(account.tracking_mode), Some(account.account_type))
         } else {
             (tracking_mode_opt, None)
@@ -879,6 +888,7 @@ pub async fn calculate_performance_summary(
     start_date: Option<String>,
     end_date: Option<String>,
     tracking_mode: Option<String>,
+    reporting_currency: Option<ReportingCurrency>,
     filter: Option<AccountScopeInput>,
     profile: Option<PerformanceSummaryProfile>,
 ) -> Result<PerformanceResult, String> {
@@ -988,6 +998,13 @@ pub async fn calculate_performance_summary(
                     start_date_opt,
                     end_date_opt,
                 ));
+            }
+            if reporting_currency == Some(ReportingCurrency::Account) {
+                return context
+                    .performance_service()
+                    .account_performance(&account, start_date_opt, end_date_opt, Some(profile))
+                    .await
+                    .map_err(|e| e.public_error().error_code);
             }
             (Some(account.tracking_mode), Some(account.account_type))
         } else {

@@ -127,6 +127,26 @@ impl PublicError {
                 AGENT_SCOPE_DEPENDENCY,
                 "A write scope needs its matching read, draft or suggest scope.",
             )),
+            SYNC_PAIRING_SESSION_EXPIRED => Some(Self::new(
+                SYNC_PAIRING_SESSION_EXPIRED,
+                "This pairing session has expired.",
+            )),
+            PAIRING_SESSION_EXPIRED => Some(Self::new(
+                PAIRING_SESSION_EXPIRED,
+                "This pairing session has expired.",
+            )),
+            PAIRING_INVALID_CODE => Some(Self::new(
+                PAIRING_INVALID_CODE,
+                "This pairing code is invalid or no longer active.",
+            )),
+            SYNC_PAIRING_SESSION_INVALID => Some(Self::new(
+                SYNC_PAIRING_SESSION_INVALID,
+                "This pairing session is no longer active.",
+            )),
+            SYNC_IDENTITY_CHANGED => Some(Self::new(
+                SYNC_IDENTITY_CHANGED,
+                "Device enrollment changed. Start sync setup again.",
+            )),
             "PLAN_UPGRADE_REQUIRED" => Some(Self::new(
                 "PLAN_UPGRADE_REQUIRED",
                 "Upgrade your plan to use this feature.",
@@ -235,6 +255,10 @@ impl Error {
             }
             // Expected states, not faults: holdings are rebuilt for a moment
             // after each import, and some accounts lack the inputs to value them.
+            Self::AccountPerformancePending => PublicError::new(
+                "ACCOUNT_PERFORMANCE_PENDING",
+                "Account performance is being recalculated.",
+            ),
             Self::HoldingsPending(_) => PublicError::new(
                 "HOLDINGS_PENDING",
                 "Holdings are updating. Try again in a moment.",
@@ -275,6 +299,11 @@ pub const ADDON_MAIN_FILE_MISSING: &str = "ADDON_MAIN_FILE_MISSING";
 pub const ADDON_NEEDS_NEWER_VERSION: &str = "ADDON_NEEDS_NEWER_VERSION";
 pub const AGENT_SCOPE_UNKNOWN: &str = "AGENT_SCOPE_UNKNOWN";
 pub const AGENT_SCOPE_DEPENDENCY: &str = "AGENT_SCOPE_DEPENDENCY";
+pub const SYNC_PAIRING_SESSION_INVALID: &str = "SYNC_PAIRING_SESSION_INVALID";
+pub const SYNC_PAIRING_SESSION_EXPIRED: &str = "SYNC_PAIRING_SESSION_EXPIRED";
+pub const PAIRING_INVALID_CODE: &str = "PAIRING_INVALID_CODE";
+pub const PAIRING_SESSION_EXPIRED: &str = "PAIRING_SESSION_EXPIRED";
+pub const SYNC_IDENTITY_CHANGED: &str = "SYNC_IDENTITY_CHANGED";
 
 /// Type alias for Result using our Error type.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -327,6 +356,9 @@ pub enum Error {
 
     #[error("Holdings values are unavailable: {0}")]
     HoldingsUnavailable(String),
+
+    #[error("Account currency history is pending recalculation")]
+    AccountPerformancePending,
 
     #[error("Holdings are updating for accounts {0:?}")]
     HoldingsPending(Vec<String>),
@@ -595,6 +627,11 @@ mod public_error_tests {
             ADDON_NEEDS_NEWER_VERSION,
             AGENT_SCOPE_UNKNOWN,
             AGENT_SCOPE_DEPENDENCY,
+            SYNC_PAIRING_SESSION_INVALID,
+            SYNC_PAIRING_SESSION_EXPIRED,
+            PAIRING_SESSION_EXPIRED,
+            PAIRING_INVALID_CODE,
+            SYNC_IDENTITY_CHANGED,
         ] {
             for message in [
                 format!("{code}: {private}"),

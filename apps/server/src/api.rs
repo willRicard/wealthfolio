@@ -69,8 +69,6 @@ mod secrets;
 mod settings;
 pub mod shared;
 mod spending;
-#[cfg(feature = "device-sync")]
-mod sync_crypto;
 mod taxonomies;
 mod totp;
 mod transaction_attachments;
@@ -234,9 +232,7 @@ fn app_router_with_profiles(
 
     #[cfg(feature = "device-sync")]
     {
-        protected_api = protected_api
-            .merge(device_sync::router())
-            .merge(sync_crypto::router());
+        protected_api = protected_api.merge(device_sync::router());
     }
 
     #[cfg(any(feature = "connect-sync", feature = "device-sync"))]
