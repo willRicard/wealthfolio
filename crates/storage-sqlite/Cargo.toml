@@ -53,3 +53,6 @@ workspace = true
 
 [dev-dependencies]
 wealthfolio-procurement = { workspace = true, features = ["photos"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+workspace-hack = { workspace = true }

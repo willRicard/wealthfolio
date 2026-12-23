@@ -138,6 +138,7 @@ import {
   User,
   Users,
   Wallet,
+  WalletCards,
   Wand2,
   X,
   XCircle,
@@ -355,6 +356,7 @@ const IconsInternal = {
   Hash: Hash,
   Type: Type,
   Wallet: Wallet,
+  WalletCards: WalletCards,
   Import: Upload,
   FileText: FileText,
   FileX: FileX,
@@ -1027,6 +1029,7 @@ export type IconName =
   | "Hash"
   | "Type"
   | "Wallet"
+  | "WalletCards"
   | "Import"
   | "FileText"
   | "FileX"

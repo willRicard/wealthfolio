@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import { DashboardCard } from "@/components/dashboard-card";
-import { formatZonedDateKey } from "@/features/spending/lib/timezone";
-import { cn, formatDateISO } from "@/lib/utils";
-import { Icons, PrivacyAmount, useDateFormatting, useLocalizationSettings } from "@wealthfolio/ui";
+import { DashboardSectionLink } from "@/components/dashboard-section";
+import { cn } from "@/lib/utils";
+import { Icons, PrivacyAmount, useLocalizationSettings } from "@wealthfolio/ui";
 import { Button } from "@wealthfolio/ui/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemTitle } from "@wealthfolio/ui/components/ui/item";
 
@@ -18,6 +18,8 @@ import {
   isCashActivityIncome,
 } from "../lib/constants";
 import { hasPayee, secondaryTexts } from "../lib/transactions-helpers";
+import { useShortDayLabel } from "../hooks/use-short-day-label";
+import { formatZonedDateKey } from "../lib/timezone";
 import { CategoryBadge, ReviewPill, type CategoryMetaMap } from "./category-chips";
 
 const SPENDING_TAXONOMY = "spending_categories";
@@ -40,7 +42,6 @@ export function RecentActivityCard({
   /** The transactions `toReviewCount` counts. */
   toReviewHref?: string;
 }) {
-  const formatting = useDateFormatting();
   const { timezone } = useLocalizationSettings();
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -56,8 +57,9 @@ export function RecentActivityCard({
         const accountType = accountTypeById?.get(activity.accountId);
         const activityType = getEffectiveCashActivityType(activity);
         return (
-          getActivitySpendingAmount(activity, accountType) !== 0 ||
-          isCashActivityIncome(activityType, accountType, activity.subtype)
+          (getActivitySpendingAmount(activity, accountType) !== 0 ||
+            isCashActivityIncome(activityType, accountType, activity.subtype)) &&
+          Number.isFinite(new Date(activity.activityDate).getTime())
         );
       })
       .sort((a, b) => b.activityDate.localeCompare(a.activityDate));
@@ -131,20 +133,7 @@ export function RecentActivityCard({
     return Array.from(m.entries());
   }, [recent, timezone]);
 
-  const dayLabel = (key: string): string => {
-    const today = new Date();
-    const todayKey = formatZonedDateKey(today, timezone);
-    const yest = new Date(`${todayKey}T12:00:00`);
-    yest.setDate(yest.getDate() - 1);
-    const yestKey = formatDateISO(yest);
-    if (key === todayKey) return t("spending:dashboard.today");
-    if (key === yestKey) return t("spending:dashboard.yesterday");
-    return formatting.formatCalendarDate(key, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
-  };
+  const dayLabel = useShortDayLabel(timezone);
 
   return (
     <DashboardCard
@@ -153,14 +142,13 @@ export function RecentActivityCard({
       className="overflow-hidden"
       action={
         <div className="flex items-center gap-2">
-          <Link
+          <DashboardSectionLink
             to={toReviewCount > 0 && toReviewHref ? toReviewHref : "/activities?tab=spending"}
-            className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
           >
             {toReviewCount > 0
               ? t("spending:dashboard.reviewCount", { count: toReviewCount })
               : t("spending:dashboard.viewAll")}
-          </Link>
+          </DashboardSectionLink>
           <Button
             type="button"
             variant="ghost"

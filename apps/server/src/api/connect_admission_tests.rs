@@ -395,6 +395,8 @@ async fn instance_logout_clears_active_pairing_session() {
             cookie_secure: crate::auth::CookieSecurePolicy::Auto,
         }),
         oidc: None,
+        webauthn: None,
+        vapid: None,
         mcp_enabled: false,
         mcp_audit_enabled: false,
         mcp_allowed_hosts: None,

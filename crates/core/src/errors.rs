@@ -119,6 +119,10 @@ impl PublicError {
                 ADDON_NEEDS_NEWER_VERSION,
                 "This add-on needs a newer version of Wealthfolio.",
             )),
+            ADDON_HOST_NOT_APPROVED => Some(Self::new(
+                ADDON_HOST_NOT_APPROVED,
+                "The add-on's network host is not approved.",
+            )),
             AGENT_SCOPE_UNKNOWN => Some(Self::new(
                 AGENT_SCOPE_UNKNOWN,
                 "A requested scope is not recognized.",
@@ -256,7 +260,7 @@ impl Error {
             // Expected states, not faults: holdings are rebuilt for a moment
             // after each import, and some accounts lack the inputs to value them.
             Self::AccountPerformancePending => PublicError::new(
-                "ACCOUNT_PERFORMANCE_PENDING",
+                ACCOUNT_PERFORMANCE_PENDING,
                 "Account performance is being recalculated.",
             ),
             Self::HoldingsPending(_) => PublicError::new(
@@ -271,6 +275,10 @@ impl Error {
         }
     }
 }
+
+/// Code of `Error::AccountPerformancePending`, also set on each return of a
+/// batch scope that waits for the same recalculation.
+pub const ACCOUNT_PERFORMANCE_PENDING: &str = "ACCOUNT_PERFORMANCE_PENDING";
 
 /// Prefix of the core refusal raised when an asset profile edit would collide
 /// with another asset's identity (symbol, exchange, instrument type).
@@ -291,12 +299,13 @@ pub const SPREADSHEET_EMPTY_MESSAGE: &str =
 pub const QUOTE_CURRENCY_REQUIRED_MESSAGE: &str =
     "Quote currency is required. Please re-select the symbol.";
 
-// Refusals that add-on packages and agent token scopes raise as text start
-// with one of these codes and a colon. `PublicError::from_control_message`
-// gives each a fixed public message.
+// Refusals that add-on packages, add-on network requests and agent token
+// scopes raise as text start with one of these codes and a colon.
+// `PublicError::from_control_message` gives each a fixed public message.
 pub const ADDON_MANIFEST_MISSING: &str = "ADDON_MANIFEST_MISSING";
 pub const ADDON_MAIN_FILE_MISSING: &str = "ADDON_MAIN_FILE_MISSING";
 pub const ADDON_NEEDS_NEWER_VERSION: &str = "ADDON_NEEDS_NEWER_VERSION";
+pub const ADDON_HOST_NOT_APPROVED: &str = "ADDON_HOST_NOT_APPROVED";
 pub const AGENT_SCOPE_UNKNOWN: &str = "AGENT_SCOPE_UNKNOWN";
 pub const AGENT_SCOPE_DEPENDENCY: &str = "AGENT_SCOPE_DEPENDENCY";
 pub const SYNC_PAIRING_SESSION_INVALID: &str = "SYNC_PAIRING_SESSION_INVALID";
@@ -625,6 +634,7 @@ mod public_error_tests {
             ADDON_MANIFEST_MISSING,
             ADDON_MAIN_FILE_MISSING,
             ADDON_NEEDS_NEWER_VERSION,
+            ADDON_HOST_NOT_APPROVED,
             AGENT_SCOPE_UNKNOWN,
             AGENT_SCOPE_DEPENDENCY,
             SYNC_PAIRING_SESSION_INVALID,

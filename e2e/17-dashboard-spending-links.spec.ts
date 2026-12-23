@@ -129,9 +129,9 @@ test.describe("Dashboard spending deep links", () => {
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await expect(recentActivity.getByRole("link", { name: /View all/ })).toHaveAttribute(
+      await expect(recentActivity.getByRole("link", { name: "1 to review" })).toHaveAttribute(
         "href",
-        /^\/activities\?tab=spending(&status=uncategorized)?$/,
+        `/activities?tab=spending&status=to_review&from=${toLocalISO(monthStart)}&to=${toLocalISO(monthEnd)}`,
       );
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");

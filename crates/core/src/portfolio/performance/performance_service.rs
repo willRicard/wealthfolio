@@ -16,14 +16,14 @@ use wealthfolio_portfolio_engine::model::{AccountId, Currency};
 use super::performance_model::*;
 use crate::accounts::{Account, TrackingMode};
 use crate::constants::DECIMAL_PRECISION;
-use crate::errors::{Error, Result, ValidationError};
+use crate::errors::{Error, Result, ValidationError, ACCOUNT_PERFORMANCE_PENDING};
 use crate::fx::currency::normalize_currency_code;
 use crate::lots::LotRepositoryTrait;
 use crate::portfolio::coordinator::{account_history_pending, blocking, rows, FactSources};
 use crate::portfolio::economic_events::BasisStatus;
 use crate::portfolio::projection::MarkerScope;
 use crate::portfolio::valuation::{DailyAccountValuation, ValuationRepositoryTrait};
-use crate::quotes::QuoteServiceTrait;
+use crate::quotes::{Quote, QuoteServiceTrait};
 use crate::settings::{
     risk_free_rate_from_percent, SettingsServiceTrait, RISK_FREE_RATE_PERCENT_KEY,
 };
@@ -115,9 +115,16 @@ pub trait PerformanceServiceTrait: Send + Sync {
 
 pub const PERFORMANCE_SUMMARY_BATCH_PARALLELISM: usize = 4;
 
-/// How far before a replayed window the benchmark's prices are read, to find
-/// the close before the scope's first day across weekends and holidays.
-const REPLAY_LOOKBACK_DAYS: i64 = 10;
+/// How far before the asked window a symbol's prices are read, to find the
+/// last close before it across weekends and holidays.
+const PRICE_LOOKBACK_DAYS: i64 = 10;
+
+/// A symbol's closes over a window, and the last positive close before it.
+struct SymbolWindow {
+    currency: Currency,
+    earlier: Option<(NaiveDate, Decimal)>,
+    points: Vec<(NaiveDate, Decimal)>,
+}
 
 struct PerformanceSummaryBatchScopeResult {
     key: String,
@@ -146,7 +153,7 @@ where
             let accounts_by_id = accounts_by_id.clone();
             let base_currency = base_currency.clone();
             async move {
-                let key = performance_summary_scope_key(&scope.account_ids);
+                let key = scope.key();
                 let account_ids =
                     performance_account_ids_from_map(&accounts_by_id, &scope.account_ids);
                 let scope_start = Instant::now();
@@ -190,31 +197,73 @@ where
                     performance_account_types_from_map(&accounts_by_id, &account_ids);
                 let tracking_composition =
                     performance_tracking_composition(&tracking_modes, &account_ids);
-                let requested_account_count = scope.account_ids.len();
-                let calculation = performance_service
-                    .calculate_performance_summary_for_accounts(
-                        &key,
-                        &account_ids,
-                        &base_currency,
-                        &tracking_modes,
-                        &account_types,
-                        start_date,
-                        end_date,
-                        profile,
-                    )
-                    .await
-                    .map_err(|e| format!("Failed to calculate performance summary: {}", e));
+                // Counted as the key counts them, so a repeated id is one account.
+                let requested_account_count =
+                    unique_account_ids(scope.account_ids.iter().cloned()).len();
+                let in_account_currency =
+                    scope.reporting_currency == Some(ReportingCurrency::Account);
+                let own_account = match account_ids.as_slice() {
+                    [account_id] if in_account_currency && requested_account_count == 1 => {
+                        accounts_by_id.get(account_id)
+                    }
+                    _ => None,
+                };
+                let calculation = if in_account_currency {
+                    // The account page's own measure, so the two agree.
+                    match own_account {
+                        Some(account) => {
+                            performance_service
+                                .account_performance(account, start_date, end_date, Some(profile))
+                                .await
+                        }
+                        None => Err(Error::Validation(ValidationError::InvalidInput(
+                            "Account currency reporting covers a single account.".to_string(),
+                        ))),
+                    }
+                } else {
+                    performance_service
+                        .calculate_performance_summary_for_accounts(
+                            &key,
+                            &account_ids,
+                            &base_currency,
+                            &tracking_modes,
+                            &account_types,
+                            start_date,
+                            end_date,
+                            profile,
+                        )
+                        .await
+                };
 
                 let mut result = match calculation {
                     Ok(result) => result,
                     Err(error) => {
+                        let pending = matches!(error, Error::AccountPerformancePending);
+                        // Described as the account's own result would be.
+                        let (id, currency) = match own_account {
+                            Some(account) => (account.id.as_str(), account.currency.clone()),
+                            None => (key.as_str(), base_currency.clone()),
+                        };
                         let mut result = unavailable_performance_metrics(
-                            &key,
-                            base_currency.clone(),
+                            id,
+                            currency,
                             start_date,
                             end_date,
-                            format!("Performance unavailable for this scope: {error}"),
+                            format!(
+                                "Performance unavailable for this scope: Failed to calculate performance summary: {error}"
+                            ),
                         );
+                        if pending {
+                            // As the account page is told, so the host can keep the last figure.
+                            for view in [
+                                &mut result.returns.twr,
+                                &mut result.returns.money_weighted,
+                                &mut result.returns.return_on_cost,
+                            ] {
+                                view.unavailable_reason_code =
+                                    Some(ACCOUNT_PERFORMANCE_PENDING.to_string());
+                            }
+                        }
                         result.data_quality.status = DataQualityStatus::Partial;
                         sync_performance_summary_quality(&mut result);
                         let timing = PerformanceSummaryScopeTiming {
@@ -635,13 +684,16 @@ impl PerformanceService {
     }
 
     /// The symbol's daily closes over the window, or the result explaining
-    /// why there are none.
-    async fn symbol_price_points(
+    /// why there are none. They open on the asked start: when the market was
+    /// closed that day, the last positive close before it is carried onto the
+    /// start, as an account's calendar-daily history carries its own. Without
+    /// one they open on the first trading day.
+    async fn symbol_window(
         &self,
         asset_id: &str,
         start: Option<NaiveDate>,
         end: Option<NaiveDate>,
-    ) -> Result<std::result::Result<(Currency, Vec<(NaiveDate, Decimal)>), PerformanceResult>> {
+    ) -> Result<std::result::Result<SymbolWindow, PerformanceResult>> {
         let end_date = end.unwrap_or_else(|| self.today());
         let start_date = start.unwrap_or_else(|| end_date - Duration::days(365));
         if start_date > end_date {
@@ -650,11 +702,44 @@ impl PerformanceService {
                 start_date, end_date
             ))));
         }
+        // The default window is a length, not a day the user asked for: it
+        // needs no close to open on.
+        let read_start = match start {
+            Some(start) => start - Duration::days(PRICE_LOOKBACK_DAYS),
+            None => start_date,
+        };
         let quotes = self
             .quotes
-            .fetch_quotes_for_symbol(asset_id, "USD", start_date, end_date)
+            .fetch_quotes_for_symbol(asset_id, "USD", read_start, end_date)
             .await?;
-        if quotes.is_empty() {
+        let (mut before, within): (Vec<_>, Vec<_>) = quotes
+            .into_iter()
+            .partition(|quote| quote.timestamp.date_naive() < start_date);
+        // The window's own quotes name the currency. A close before it in
+        // another one (pounds, then pence) is no base for them.
+        let currency = within
+            .first()
+            .and_then(|quote| Currency::parse(&quote.currency))
+            .unwrap_or_else(|| Currency::parse("USD").expect("valid currency"));
+        if let Some(opening) = within.first() {
+            before.retain(|quote| quote.currency == opening.currency);
+        }
+        let closes = |quotes: Vec<Quote>| {
+            let mut closes: Vec<(NaiveDate, Decimal)> = quotes
+                .into_iter()
+                .map(|quote| {
+                    (
+                        quote.timestamp.date_naive(),
+                        quote.close.round_dp(DECIMAL_PRECISION),
+                    )
+                })
+                .collect();
+            closes.sort_by_key(|(date, _)| *date);
+            closes.dedup_by_key(|(date, _)| *date);
+            closes
+        };
+        let (before, mut points) = (closes(before), closes(within));
+        let Some(&(first, _)) = points.first() else {
             warn!(
                 "Asset '{}': No quote data found between {} and {}.",
                 asset_id, start_date, end_date
@@ -666,22 +751,20 @@ impl PerformanceService {
                 Some(end_date),
                 "Performance unavailable: no quote data found for the selected period.",
             )));
-        }
-        let currency = quotes[0].currency.clone();
-        let mut points: Vec<(NaiveDate, Decimal)> = quotes
+        };
+        // Skip non-positive pre-window quotes so a zero quote never shadows an
+        // earlier positive close.
+        let earlier = before
             .into_iter()
-            .map(|q| {
-                (
-                    q.timestamp.date_naive(),
-                    q.close.round_dp(DECIMAL_PRECISION),
-                )
-            })
-            .collect();
-        points.sort_by_key(|(date, _)| *date);
-        points.dedup_by_key(|(date, _)| *date);
-        let currency = Currency::parse(&currency)
-            .unwrap_or_else(|| Currency::parse("USD").expect("valid currency"));
-        Ok(Ok((currency, points)))
+            .rfind(|(_, price)| *price > Decimal::ZERO);
+        if let Some((_, close)) = earlier.filter(|_| first > start_date) {
+            points.insert(0, (start_date, close));
+        }
+        Ok(Ok(SymbolWindow {
+            currency,
+            earlier,
+            points,
+        }))
     }
 
     async fn symbol_performance(
@@ -690,24 +773,24 @@ impl PerformanceService {
         start: Option<NaiveDate>,
         end: Option<NaiveDate>,
     ) -> Result<PerformanceResult> {
-        Ok(
-            match self.symbol_price_points(asset_id, start, end).await? {
-                // The rate is a settings read: off the async workers, with
-                // the measure.
-                Ok((currency, points)) => {
-                    let service = self.clone();
-                    let asset_id = asset_id.to_string();
-                    blocking(move || {
-                        let risk_free = service.price_series_risk_free(&currency)?;
-                        Ok(from_kernel(engine::measure_price_series(
-                            &asset_id, &currency, &points, risk_free,
-                        )))
-                    })
-                    .await?
-                }
-                Err(unavailable) => unavailable,
-            },
-        )
+        Ok(match self.symbol_window(asset_id, start, end).await? {
+            // The rate is a settings read: off the async workers, with
+            // the measure.
+            Ok(SymbolWindow {
+                currency, points, ..
+            }) => {
+                let service = self.clone();
+                let asset_id = asset_id.to_string();
+                blocking(move || {
+                    let risk_free = service.price_series_risk_free(&currency)?;
+                    Ok(from_kernel(engine::measure_price_series(
+                        &asset_id, &currency, &points, risk_free,
+                    )))
+                })
+                .await?
+            }
+            Err(unavailable) => unavailable,
+        })
     }
 
     /// Legacy `calculate_simple_performance`: latest-row gain and weight.
@@ -961,30 +1044,17 @@ impl PerformanceServiceTrait for PerformanceService {
             }
         };
         // Money put in on the scope's first day is invested from the close
-        // before, so the read reaches back for it; the price return keeps the
-        // asked window.
-        let read_start = start_date.map(|start| start - Duration::days(REPLAY_LOOKBACK_DAYS));
-        let (prices, cash) = futures::join!(
-            self.symbol_price_points(symbol, read_start, end_date),
-            cash_flows
-        );
-        let (currency, read) = match prices? {
-            Ok(prices) => prices,
-            Err(mut unavailable) => {
-                if start_date.is_some() {
-                    unavailable.period.start_date = start_date;
-                }
-                return Ok(unavailable);
-            }
+        // before, so the replay takes that close too.
+        let (window, cash) =
+            futures::join!(self.symbol_window(symbol, start_date, end_date), cash_flows);
+        let SymbolWindow {
+            currency,
+            earlier,
+            points,
+        } = match window? {
+            Ok(window) => window,
+            Err(unavailable) => return Ok(unavailable),
         };
-        let (before, points): (Vec<_>, Vec<_>) = read
-            .into_iter()
-            .partition(|(date, _)| start_date.is_some_and(|start| *date < start));
-        // Skip non-positive pre-window quotes so a zero quote never shadows an
-        // earlier positive close.
-        let earlier = before
-            .into_iter()
-            .rfind(|(_, price)| *price > Decimal::ZERO);
         // The rate is a settings read, and the replay solves a rate at every
         // close, so it grows with the history: both run off the async
         // workers, like the scope's own measure.

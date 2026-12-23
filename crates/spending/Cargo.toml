@@ -34,3 +34,6 @@ workspace = true
 
 [features]
 attachments = ["dep:wealthfolio-files", "wealthfolio-files/thumbnails", "tokio/fs", "tokio/rt", "tokio/sync"]
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+workspace-hack = { workspace = true }

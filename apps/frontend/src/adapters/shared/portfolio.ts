@@ -53,14 +53,17 @@ export const getHistoricalValuations = async (
   filter?: AccountScope,
   startDate?: string,
   endDate?: string,
+  options: { includeLiabilities?: boolean } = {},
 ): Promise<AccountValuation[]> => {
   const params: {
     filter?: AccountScope;
     startDate?: string;
     endDate?: string;
+    includeLiabilities?: boolean;
   } = { filter: filter ?? { type: "all" } };
   if (startDate) params.startDate = startDate;
   if (endDate) params.endDate = endDate;
+  if (options.includeLiabilities) params.includeLiabilities = true;
 
   return invoke<AccountValuation[]>(
     "get_historical_valuations",
@@ -70,6 +73,14 @@ export const getHistoricalValuations = async (
 
 export const getLatestValuations = async (accountIds: string[]): Promise<AccountValuation[]> => {
   return invoke<AccountValuation[]>("get_latest_valuations", { accountIds });
+};
+
+/** The accounts' latest daily balances, credit cards' included. A balance owed is negative. */
+export const getAccountBalances = async (accountIds: string[]): Promise<AccountValuation[]> => {
+  return invoke<AccountValuation[]>("get_latest_valuations", {
+    accountIds,
+    includeLiabilities: true,
+  });
 };
 
 export const getCurrentValuation = async ({
@@ -164,9 +175,13 @@ export const calculatePerformanceSummary = async ({
   return response;
 };
 
-export const performanceSummaryScopeKey = (accountIds: string[]): string => {
+export const performanceSummaryScopeKey = (
+  accountIds: string[],
+  reportingCurrency?: PerformanceSummaryScope["reportingCurrency"],
+): string => {
   const sortedAccountIds = [...new Set(accountIds)].sort();
-  return `accounts:${sortedAccountIds.join(",")}`;
+  const key = `accounts:${sortedAccountIds.join(",")}`;
+  return reportingCurrency === "account" ? `${key}|account` : key;
 };
 
 export const calculatePerformanceSummaries = async (

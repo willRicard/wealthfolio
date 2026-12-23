@@ -31,13 +31,14 @@ vi.mock("../hooks/use-cash-activities", () => ({
     cashActivitiesQuery(filter, currency, enabled);
     return {};
   },
-  useUncategorizedCount: () => ({}),
+  useToReviewCount: () => ({}),
 }));
 vi.mock("../hooks/use-budget", () => ({ useBudget: () => ({}) }));
 vi.mock("../hooks/use-categorization-rules", () => ({ useCategorizationRules: () => ({}) }));
 vi.mock("@/pages/dashboard/balance", () => ({ default: () => null }));
 vi.mock("./budget-line-chart-card", () => ({ BudgetLineChartCard: () => null }));
 vi.mock("./events-card", () => ({ EventsCard: () => null }));
+vi.mock("./spending-accounts", () => ({ SpendingAccounts: () => null }));
 vi.mock("recharts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("recharts")>()),
   ResponsiveContainer: () => null,
